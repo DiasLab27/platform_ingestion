@@ -4,7 +4,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.10.4 AS uv
 
-FROM python:3.12-slim-bookworm AS base
+FROM python:3.12-slim-trixie AS base
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -13,7 +13,7 @@ ENV PATH=/app/.venv/bin:$PATH \
 RUN useradd --uid 10001 --create-home app && install -d -o app -g app /data
 WORKDIR /app
 
-FROM python:3.12-slim-bookworm AS build-api
+FROM python:3.12-slim-trixie AS build-api
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -24,7 +24,7 @@ COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --extra cloud --extra inngest --extra llm
 
-FROM python:3.12-slim-bookworm AS build-pipeline
+FROM python:3.12-slim-trixie AS build-pipeline
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
