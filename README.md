@@ -82,7 +82,7 @@ or a rebuild usually resolves it. The pipeline image is not published.
 
 Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
 `.env`. It is a **local** stack with fixed credentials and an unsigned Inngest dev server. To
-deploy the images, use a managed PostgreSQL and bucket, inject secrets from your platform, and
+deploy to Azure, follow [infra/azure](infra/azure/README.md). Elsewhere, use a managed PostgreSQL and bucket, inject secrets from your platform, and
 run `platform-initdb` as a one-off job before each release. `./scripts/container-smoke.sh` tests the API image end to end.
 
 ## Layout
@@ -93,6 +93,7 @@ tests/          one folder per package
 config/         ingestion settings (YAML)
 examples/       synthetic PDF, sample canonical JSON, Python usage
 scripts/pg.sh   local PostgreSQL helper
+infra/azure/    Azure deployment (Bicep) and guide
 docs/           architecture, guides and decision records
 ```
 
@@ -116,8 +117,9 @@ uv run platform-run --pdf s3://my-bucket/incoming/report.pdf --output-dir s3://m
 ```
 
 Credentials come from the provider's usual variables or the machine's role. `AWS_ENDPOINT_URL`
-selects another S3-compatible service. `s3://` is tested; `abfs://` and `gs://` use the same
-code but are not.
+selects another S3-compatible service, and `AZURE_STORAGE_ACCOUNT_NAME` the Azure account.
+`s3://` and `abfs://` (Azure Blob Storage) are tested against local emulators; `gs://` uses the
+same code but is not.
 
 Each accepted result is a new `canonical/<document_id>.v<N>.canonical.json` that is never
 overwritten; Markdown, tables and images hold the latest version only. Sending an unchanged PDF
@@ -230,8 +232,8 @@ uv run pytest
 ```
 
 Tests need PostgreSQL and **truncate every table** in the database named by
-`AGENTIC_TEST_DATABASE_URL`. Use a throwaway database. The S3 and ClamAV tests are skipped
-unless `PDF_INGEST_TEST_S3_ROOT` and `PDF_INGEST_TEST_CLAMD_PORT` are set, as in
+`AGENTIC_TEST_DATABASE_URL`. Use a throwaway database. The S3, Azure and ClamAV tests are skipped
+unless `PDF_INGEST_TEST_S3_ROOT`, `PDF_INGEST_TEST_AZURE_ROOT` and `PDF_INGEST_TEST_CLAMD_PORT` are set, as in
 [CI](.github/workflows/ci.yml).
 
 ## Production status
@@ -244,9 +246,9 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Inngest endpoint | Signed requests enforced in [production mode](#production-mode) | An Inngest Cloud account or self-hosted server |
 | Downstream consumers | Search index in PostgreSQL; catalog, Delta and notification handlers only write to memory | Real integrations |
 | Malware scan | ClamAV adapter, off by default, required for Dagster in production mode | A managed ClamAV service |
-| Document storage | Local disk or S3; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
+| Document storage | Local disk, S3 or Azure Blob Storage; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
 | Knowledge tools | In-memory taxonomy and master data | Real sources |
-| Deployment | API image published to GitHub's registry; local Compose stack | Pipeline image registry, secrets management, TLS, infrastructure as code |
+| Deployment | API image published to GitHub's registry; Azure templates for the API, not yet tried on a real subscription | A first deployment, and a pipeline image small enough to deploy |
 
 ## Documentation
 

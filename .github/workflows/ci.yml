@@ -27,6 +27,9 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports: ["10000:10000"]
     env:
       AGENTIC_TEST_DATABASE_URL: postgresql+asyncpg://agentic:agentic@localhost:5432/agentic_test
       AWS_ENDPOINT_URL: http://localhost:8333
@@ -35,6 +38,10 @@ jobs:
       AWS_DEFAULT_REGION: us-east-1
       PDF_INGEST_TEST_S3_ROOT: s3://documents/tests
       PDF_INGEST_TEST_CLAMD_PORT: "3310"
+      PDF_INGEST_TEST_AZURE_ROOT: abfs://documents/tests
+      # The emulator's published development key, the same for everyone.
+      AZURE_STORAGE_CONNECTION_STRING: >-
+        DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -42,6 +49,15 @@ jobs:
       - run: uv sync --locked --extra dev --extra inngest --extra cloud
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync pytest
+
+  azure-templates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: az bicep install --version v0.50.24
+      - run: az bicep build --file infra/azure/foundation.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/azure/app.bicep --stdout > /dev/null
 
   container:
     runs-on: ubuntu-latest
@@ -71,7 +87,7 @@ jobs:
   # code from the repository.
   publish:
     if: github.event_name == 'push'
-    needs: [test, container]
+    needs: [test, azure-templates, container]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

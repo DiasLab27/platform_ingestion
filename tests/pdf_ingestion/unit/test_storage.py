@@ -1,4 +1,4 @@
-"""Artifact stores behave the same on local disk, in memory and on S3."""
+"""Artifact stores behave the same on local disk, in memory, on S3 and on Azure."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import json
 import os
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
+import fsspec
 import pytest
 from pydantic import ValidationError
 
@@ -24,17 +26,23 @@ from pdf_ingestion.domain.models.request import PdfIngestionRequest
 from tests.pdf_ingestion.fakes import write_fake_pdf
 
 
-@pytest.fixture(params=["local", "memory", "s3"])
+@pytest.fixture(params=["local", "memory", "s3", "azure"])
 def output(request: pytest.FixtureRequest, tmp_path: Path) -> str:
     if request.param == "local":
         return str(tmp_path / "artifacts")
     if request.param == "memory":
         return f"memory://{uuid.uuid4().hex}"
-    s3_root = os.environ.get("PDF_INGEST_TEST_S3_ROOT")
-    if not s3_root:
-        pytest.skip("PDF_INGEST_TEST_S3_ROOT is not set")
-    pytest.importorskip("s3fs")
-    return f"{s3_root.rstrip('/')}/{uuid.uuid4().hex}"
+    variable, module = {
+        "s3": ("PDF_INGEST_TEST_S3_ROOT", "s3fs"),
+        "azure": ("PDF_INGEST_TEST_AZURE_ROOT", "adlfs"),
+    }[request.param]
+    root = os.environ.get(variable)
+    if not root:
+        pytest.skip(f"{variable} is not set")
+    pytest.importorskip(module)
+    if request.param == "azure":
+        fsspec.filesystem("abfs").mkdir(urlparse(root).netloc, exist_ok=True)
+    return f"{root.rstrip('/')}/{uuid.uuid4().hex}"
 
 
 @pytest.fixture
