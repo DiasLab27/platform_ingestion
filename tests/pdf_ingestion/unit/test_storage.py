@@ -77,6 +77,10 @@ def test_artifacts_are_stored_below_the_root(output, process):
     assert root.names("tables/report") == ["report.tables.json"]
     assert root.read("canonical/missing.json") is None
     assert root.names("missing") == []
+    assert root.keys("tables") == [
+        f"tables/report/{name}" for name in root.names("tables/report")
+    ]
+    assert root.keys("missing") == []
 
 
 def test_replay_survives_a_restart(process):

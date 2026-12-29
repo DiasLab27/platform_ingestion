@@ -48,6 +48,7 @@ uv run platform-run --pdf path/to/file.pdf --document-id my-document
 | `platform-run` | Full pipeline, PDF to PostgreSQL |
 | `platform-initdb` | Create or upgrade the database schema |
 | `pdf-ingest` | Ingestion only |
+| `platform-ingest` | Ingest every PDF in `<AGENTIC_DOCUMENT_ROOT>/incoming/<tenant>/` and send it to Inngest; for unattended jobs |
 | `agentic-demo` | Intelligence layer only, on the sample canonical document |
 | `agentic-eval` | Score the labelled evaluation dataset |
 | `agentic-create-key` | Generate a reviewer key for the review API |
@@ -172,7 +173,7 @@ With `AGENTIC_ENVIRONMENT=production`, the API lists every unsafe setting and re
 | `AGENTIC_REVIEW_API_KEYS` | At least one entry, all with `expires_at` |
 
 It also turns off `/docs` and the OpenAPI schema, and `/health` returns only the status. Dagster
-runs check the application database, Inngest URL and event key, and require
+runs and `platform-ingest` check the application database, Inngest URL and event key, and require
 `PDF_INGEST_MALWARE_SCANNER=clamd`. `platform-run` and `agentic-demo` refuse to run, because they
 simulate the reviewer's decision. `pdf-ingest` has no such check.
 
@@ -245,10 +246,10 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Review API | Bearer keys with expiry, one reviewer and tenant each; per-process rate limit | TLS, per-address limits at the proxy, single sign-on if required |
 | Inngest endpoint | Signed requests enforced in [production mode](#production-mode) | An Inngest Cloud account or self-hosted server |
 | Downstream consumers | Search index in PostgreSQL; catalog, Delta and notification handlers only write to memory | Real integrations |
-| Malware scan | ClamAV adapter, off by default, required for Dagster in production mode | A managed ClamAV service |
+| Malware scan | ClamAV adapter, off by default, required for ingestion in production mode; the Azure job runs its own | A managed ClamAV service for Dagster |
 | Document storage | Local disk, S3 or Azure Blob Storage; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
 | Knowledge tools | In-memory taxonomy and master data | Real sources |
-| Deployment | Images published to GitHub's registry; Azure templates for the API, not yet tried on a real subscription | A first deployment, and an Azure job for PDF ingestion |
+| Deployment | Images published to GitHub's registry; Azure templates for the API and a PDF ingestion job, not yet tried on a real subscription | A first deployment |
 
 ## Documentation
 

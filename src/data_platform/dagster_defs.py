@@ -15,7 +15,6 @@ Python 3.12–3.14. Pythonic Config classes break when annotations are postponed
 import asyncio
 from pathlib import Path
 
-from pdf_ingestion.adapters.storage.artifact_root import location_uri
 from pdf_ingestion.config.settings import load_settings
 from pdf_ingestion.domain.enums.engines import OcrPolicy
 from pdf_ingestion.domain.models.request import PdfIngestionRequest
@@ -72,15 +71,11 @@ def _as_metadata(payload):
 def canonical_pdf_document(context):
     """Parse the PDF into CanonicalDocument + markdown + tables + assets."""
     from agentic_layer.config import get_settings
-    from agentic_layer.production import handoff_problems, require_safe
+    from data_platform.handoff import require_safe_ingestion
 
     cfg = context.op_config
     settings = load_settings()
-    # Check the handoff too, before spending minutes on parsing.
-    problems = handoff_problems(get_settings())
-    if settings.malware_scanner == "none":
-        problems.append("PDF_INGEST_MALWARE_SCANNER is none: PDFs would not be scanned")
-    require_safe(get_settings(), problems)
+    require_safe_ingestion(settings, get_settings())
     settings.output_dir = cfg["output_dir"]
     processor = build_processor(settings)
     result = processor.process(
@@ -123,52 +118,27 @@ def quality_accepted(canonical_pdf_document):
 def agentic_handoff(context, canonical_pdf_document):
     """Emit document.canonicalized after the canonical JSON is stored."""
     from agentic_layer.config import get_settings
-    from agentic_layer.dagster_handoff.emitter import CanonicalizedEventEmitter
-    from agentic_layer.events.publisher import IdempotentEventPublisher, InngestEventPublisher
-    from agentic_layer.persistence.database import Database
-    from agentic_layer.persistence.repositories import EmittedEventRepository
-    from agentic_layer.production import handoff_problems, require_safe
-    from agentic_layer.tools.document_store import read_canonical
+    from data_platform.handoff import send_canonicalized
 
     location = canonical_pdf_document.get(
         "canonical_document_location"
     ) or canonical_pdf_document.get("canonical_uri")
     if not location:
         raise RuntimeError("Ingestion did not return a canonical document location.")
-    settings = get_settings()
-    require_safe(settings, handoff_problems(settings))
-    canonical = read_canonical(
-        location, root=settings.document_root, storage_options=settings.storage_options
-    )
-    database = Database(settings.database_url)
-
-    async def _emit():
-        await database.verify_schema()
-        publisher = IdempotentEventPublisher(
-            transport=InngestEventPublisher(
-                base_url=settings.inngest_base_url,
-                event_key=settings.inngest_event_key,
-            ),
-            store=EmittedEventRepository(database),
+    event = asyncio.run(
+        send_canonicalized(
+            location,
+            source_uri=canonical_pdf_document.get("source_uri"),
+            tenant_id=canonical_pdf_document.get("tenant_id"),
+            settings=get_settings(),
         )
-        emitter = CanonicalizedEventEmitter(publisher=publisher)
-        try:
-            event = await emitter.emit_from_dict(
-                canonical,
-                canonical_uri=location_uri(location),
-                source_uri=canonical_pdf_document.get("source_uri"),
-                tenant_id=canonical_pdf_document.get("tenant_id"),
-            )
-        finally:
-            await database.dispose()
-        return {
-            "document_id": event.document_id,
-            "run_id": event.run_id,
-            "idempotency_key": event.idempotency_key,
-            "event": "document.canonicalized",
-        }
-
-    result = asyncio.run(_emit())
+    )
+    result = {
+        "document_id": event.document_id,
+        "run_id": event.run_id,
+        "idempotency_key": event.idempotency_key,
+        "event": "document.canonicalized",
+    }
     context.add_output_metadata(_as_metadata(result))
     context.log.info("Emitted document.canonicalized for run %s", result["run_id"])
     return result

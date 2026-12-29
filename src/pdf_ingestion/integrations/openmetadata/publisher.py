@@ -22,7 +22,7 @@ class LoggingGovernancePublisher:
         self.published: list[dict[str, Any]] = []
 
     def publish_ingestion_result(self, result: ProcessingResult) -> None:
-        self.published.append(self.build_payload(result))
+        self.published.append(OpenMetadataPublisher.build_payload(result))
 
 
 class OpenMetadataPublisher:
