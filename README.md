@@ -18,8 +18,9 @@ Two rules hold throughout: the same PDF always goes through the same non-AI pars
 
 ## Quick start
 
-Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and PostgreSQL. No API key is
-needed: the default model provider is an offline stub.
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and PostgreSQL with
+[pgvector](https://github.com/pgvector/pgvector) 0.8+. No API key is needed: the default model
+provider is an offline stub.
 
 ```bash
 uv sync --extra parsers --extra ocr --extra inngest --extra dev
@@ -30,7 +31,8 @@ uv run platform-initdb
 uv run platform-run          # processes examples/sample_report.pdf
 ```
 
-`pg.sh` expects PostgreSQL 17 binaries; set `PGBIN` for another location, or point the URLs
+`pg.sh` expects PostgreSQL 17 binaries and pgvector (`postgresql-17-pgvector` on Debian and
+Ubuntu, from the [PostgreSQL repository](https://wiki.postgresql.org/wiki/Apt)); set `PGBIN` for another location, or point the URLs
 in `.env` at an existing server. The first run also downloads the Docling models.
 
 Process your own document:
@@ -49,10 +51,11 @@ uv run platform-run --pdf path/to/file.pdf --document-id my-document
 | `agentic-demo` | Intelligence layer only, on the sample canonical document |
 | `agentic-eval` | Score the labelled evaluation dataset |
 | `agentic-create-key` | Generate a reviewer key for the review API |
+| `agentic-reindex` | Rebuild the search index from the approved documents |
 | `platform-inngest-send` | Send an ingested document to Inngest |
 
-Services: `uv run uvicorn agentic_layer.api.server:app --port 8000` (review API and Inngest
-endpoint) and `uv run dagster dev -m data_platform.dagster_defs` (needs `--extra dagster`).
+Services: `uv run uvicorn agentic_layer.api.server:app --port 8000` (review and search
+APIs, Inngest endpoint) and `uv run dagster dev -m data_platform.dagster_defs` (needs `--extra dagster`).
 
 ## Containers
 
@@ -65,7 +68,7 @@ One [Dockerfile](Dockerfile) builds two images, both running as a non-root user:
 
 | Target | Contents |
 |---|---|
-| `api` | Review API, Inngest endpoint, `platform-initdb` |
+| `api` | Review and search APIs, Inngest endpoint, `platform-initdb` |
 | `pipeline` | PDF parsers, `platform-run`, Dagster. About 11 GB, because it includes PyTorch with CUDA and the parser models, so it needs no downloads at runtime |
 
 Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
@@ -136,6 +139,29 @@ Add the printed entry to `AGENTIC_REVIEW_API_KEYS` (format in [.env.example](.en
 restart the API, and call it with `Authorization: Bearer <key>`. Remove the entry to revoke
 the key. Serve the API over HTTPS outside local development.
 
+## Search
+
+Once a document is approved, its text is split into passages and indexed in PostgreSQL with
+pgvector. Agents use the index to find related documents, and reviewers can query it with
+their API key. Results only ever come from the key's tenant:
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d '{"query": "travel reimbursement", "limit": 5}' http://localhost:8000/api/search
+```
+
+Each hit gives the document, page, similarity score and a snippet. Only the latest approved
+version is searchable.
+
+- **Embeddings:** the default, `hash`, works offline but matches words rather than meaning.
+  `AGENTIC_EMBEDDING_PROVIDER=openai` matches meaning, but **sends the text of every approved
+  document, and every search query, to OpenAI**.
+- **Masking:** emails, phone numbers, card numbers and secrets that match the scanner's patterns
+  are masked in indexed text before it is stored or sent. Names and unusual formats can get
+  through, and search queries are not masked.
+- **Reindexing:** run `agentic-reindex` after changing the embedding model, and once to index
+  documents approved before search existed.
+
 ## Database migrations
 
 `platform-initdb` applies pending [Alembic](https://alembic.sqlalchemy.org) migrations. Run it
@@ -143,12 +169,15 @@ on install and **before starting each new release**; services refuse to start on
 schema version. Back up production databases first. A database created before migrations
 existed is adopted with its data if its tables match, and left unchanged otherwise.
 
+Enabling pgvector needs a superuser. If the application role is not one, an administrator must
+run `CREATE EXTENSION vector;` in the database first.
+
 After changing `persistence/models.py`, generate a migration against an up-to-date
 development database, then review the file:
 
 ```bash
 uv run platform-initdb
-uv run alembic revision --autogenerate --rev-id 0002 -m "describe the change"
+uv run alembic revision --autogenerate --rev-id 0003 -m "describe the change"
 ```
 
 A test fails if the models and migrations disagree. LangGraph manages its own `checkpoint*`
@@ -174,10 +203,10 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 |---|---|---|
 | Review API | Static bearer keys, one reviewer and tenant each; no expiry or rate limiting | TLS, rate limiting, single sign-on if required |
 | Inngest endpoint | Development mode, unsigned | `AGENTIC_INNGEST_DEV=false` with event and signing keys |
-| Downstream consumers | Vector index, catalog, Delta and notification handlers only write to memory | Real integrations |
+| Downstream consumers | Search index in PostgreSQL; catalog, Delta and notification handlers only write to memory | Real integrations |
 | Malware scan | ClamAV adapter, off by default | `malware_scanner: clamd` and a managed ClamAV service |
 | Document storage | Local disk or S3; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
-| Knowledge tools | In-memory taxonomy, master data and search index | Real sources |
+| Knowledge tools | In-memory taxonomy and master data | Real sources |
 | Deployment | Container images and a local Compose stack | Image registry, secrets management, TLS, infrastructure as code |
 
 ## Documentation

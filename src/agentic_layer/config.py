@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = 60.0
     llm_max_output_tokens: int = 2048
+
+    # Search. "hash" works offline and matches words; "openai" matches meaning but sends
+    # document text to OpenAI. Run agentic-reindex after changing either value.
+    embedding_provider: Literal["hash", "openai"] = "hash"
+    embedding_model: str = "text-embedding-3-small"
+    search_min_score: float = Field(default=0.1, ge=0.0, lt=1.0)
 
     # Inngest
     inngest_app_id: str = "agentic-layer"

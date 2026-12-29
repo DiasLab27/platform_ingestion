@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 
 from agentic_layer.events.keys import make_review_id
 from agentic_layer.events.schemas import DocumentCanonicalizedEvent, utc_now
@@ -229,6 +229,23 @@ class ReviewTaskRepository:
             return _to_record(row)
 
 
+def latest_approval(
+    tenant_id: str, document_id: str
+) -> Select[tuple[ApprovedDocumentIntelligence]]:
+    return (
+        select(ApprovedDocumentIntelligence)
+        .where(
+            ApprovedDocumentIntelligence.tenant_id == tenant_id,
+            ApprovedDocumentIntelligence.document_id == document_id,
+        )
+        .order_by(
+            ApprovedDocumentIntelligence.approved_at.desc(),
+            ApprovedDocumentIntelligence.intelligence_id,
+        )
+        .limit(1)
+    )
+
+
 class ApprovedIntelligenceRepository:
     def __init__(self, database: Database) -> None:
         self._db = database
@@ -279,6 +296,24 @@ class ApprovedIntelligenceRepository:
                     ApprovedDocumentIntelligence.run_id == run_id
                 )
             )
+
+    async def latest(
+        self, tenant_id: str, document_id: str
+    ) -> ApprovedDocumentIntelligence | None:
+        async with self._db.session() as session:
+            return await session.scalar(latest_approval(tenant_id, document_id))
+
+    async def approved_documents(self, *, tenant_id: str | None = None) -> list[tuple[str, str]]:
+        """Every (tenant_id, document_id) with at least one approval."""
+        columns = (
+            ApprovedDocumentIntelligence.tenant_id,
+            ApprovedDocumentIntelligence.document_id,
+        )
+        query = select(*columns).distinct().order_by(*columns)
+        if tenant_id is not None:
+            query = query.where(ApprovedDocumentIntelligence.tenant_id == tenant_id)
+        async with self._db.session() as session:
+            return [(row.tenant_id, row.document_id) for row in await session.execute(query)]
 
 
 class EmittedEventRepository:

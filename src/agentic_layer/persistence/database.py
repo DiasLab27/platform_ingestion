@@ -22,7 +22,12 @@ class Database:
 
     def __init__(self, url: str, *, echo: bool = False) -> None:
         self.url = url
-        self._engine: AsyncEngine = create_async_engine(url, echo=echo, future=True)
+        self._engine: AsyncEngine = create_async_engine(
+            url,
+            echo=echo,
+            future=True,
+            hide_parameters=True,  # they hold document text, which must not reach logs
+        )
         self._sessionmaker = async_sessionmaker(
             self._engine, expire_on_commit=False, class_=AsyncSession
         )
