@@ -612,6 +612,7 @@ Agentic layer (prefix `AGENTIC_`, or `.env`):
 | `Governance publish failed` | OpenMetadata unavailable | Safe to ignore; ingestion still succeeded |
 | `role "<you>" does not exist` | No PostgreSQL role for your Linux user | Use step 7 option A or option B |
 | `password authentication failed for user "agentic"` | `.env` does not match your database | Check the port (5432 vs 5433) and the password |
+| `Database schema is at …` | Migrations have not been applied | Run `platform-initdb` |
 | `Could not reach PostgreSQL` from `agentic-initdb` | Server not running | `pg_isready`, or `./scripts/pg.sh start` |
 | Agentic run prints nothing new on a re-run | Idempotent replay | Expected; use `agentic-initdb --drop` to start clean |
 | Title looks like a filename | The stub model is in use | Set `AGENTIC_LLM_PROVIDER=openai` (step 12) |

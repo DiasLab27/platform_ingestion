@@ -131,7 +131,7 @@ def agentic_handoff(context, canonical_pdf_document):
     database = Database(settings.database_url)
 
     async def _emit():
-        await database.create_all()
+        await database.verify_schema()
         publisher = IdempotentEventPublisher(
             transport=InngestEventPublisher(
                 base_url=settings.inngest_base_url,

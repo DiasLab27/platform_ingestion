@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from agentic_layer.persistence import migrate
 from agentic_layer.persistence.models import Base
 
 
@@ -29,14 +31,18 @@ class Database:
     def engine(self) -> AsyncEngine:
         return self._engine
 
-    async def create_all(self) -> None:
-        """Create tables. Use Alembic once schemas start evolving in production."""
-        async with self._engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+    async def upgrade(self) -> None:
+        """Apply pending migrations."""
+        await migrate.upgrade(self._engine)
+
+    async def verify_schema(self) -> None:
+        """Raise migrate.SchemaError unless every migration has been applied."""
+        await migrate.verify_current(self._engine)
 
     async def drop_all(self) -> None:
         async with self._engine.begin() as connection:
             await connection.run_sync(Base.metadata.drop_all)
+            await connection.execute(text(f"DROP TABLE IF EXISTS {migrate.VERSION_TABLE}"))
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:

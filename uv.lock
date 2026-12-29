@@ -1868,6 +1868,7 @@ name = "document-data-platform"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "alembic" },
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "fsspec" },
@@ -1964,6 +1965,7 @@ parsers = [
 [package.metadata]
 requires-dist = [
     { name = "adlfs", marker = "extra == 'cloud'", specifier = ">=2024.7.0" },
+    { name = "alembic", specifier = ">=1.13" },
     { name = "arize-phoenix", marker = "extra == 'observability'", specifier = ">=4.0.0" },
     { name = "arize-phoenix-otel", marker = "extra == 'observability'", specifier = ">=0.6.0" },
     { name = "asyncpg", specifier = ">=0.29.0" },

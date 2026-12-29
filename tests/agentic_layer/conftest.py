@@ -84,9 +84,9 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 async def clean_database(settings: Settings) -> AsyncIterator[None]:
-    """Give each test an empty database; the schema itself is reused."""
+    """Give each test an empty database; migrations run only when pending."""
     database = Database(settings.database_url)
-    await database.create_all()
+    await database.upgrade()
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     async with database.engine.begin() as connection:
         await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
