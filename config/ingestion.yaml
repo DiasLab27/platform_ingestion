@@ -1,12 +1,24 @@
 # Example configuration for the deterministic PDF ingestion pipeline.
-# Override any key with env vars: PDF_INGEST_OUTPUT_DIR, PDF_INGEST_MAX_FILE_BYTES, etc.
+# Environment variables override any key: PDF_INGEST_MALWARE_SCANNER, PDF_INGEST_MAX_FILE_BYTES, etc.
+# Keep credentials out of this file: values are not expanded, and cloud libraries read their
+# own variables (AWS_ACCESS_KEY_ID, AWS_ENDPOINT_URL, ...) or the machine's role.
 
+# A directory, or an object storage URI such as s3://bucket/prefix (needs the cloud extra)
 output_dir: ./output
+# fsspec options for writing there, e.g. S3 encryption:
+#   s3_additional_kwargs: {ServerSideEncryption: aws:kms}
+output_storage_options: {}
 tmp_dir: null
 
 max_file_bytes: 104857600  # 100 MiB
 contract_version: "1.0.0"
 parser_policy_version: "1.0.0"
+
+# none, or clamd to send every PDF to a ClamAV daemon before it is parsed
+malware_scanner: none
+clamd_host: localhost
+clamd_port: 3310
+clamd_timeout_seconds: 120
 
 # Transient retry (independent of parser/OCR fallback)
 retry_max_attempts: 3
@@ -31,10 +43,5 @@ openmetadata_host: null
 openmetadata_jwt: null
 delta_table_uri: null
 
-# fsspec storage options for S3/ADLS/GCS
-# fsspec_storage_options:
-#   key: ${AWS_ACCESS_KEY_ID}
-#   secret: ${AWS_SECRET_ACCESS_KEY}
-#   client_kwargs:
-#     region_name: eu-west-1
+# fsspec options for reading source PDFs from S3/ADLS/GCS
 fsspec_storage_options: {}

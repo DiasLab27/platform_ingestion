@@ -15,9 +15,12 @@ from agentic_layer.dagster_handoff.emitter import build_canonicalized_event
 from agentic_layer.events.keys import make_review_id, make_run_id
 from agentic_layer.events.publisher import InMemoryEventPublisher
 from agentic_layer.observability.tracing import span
+from agentic_layer.tools.document_store import read_canonical
 from agentic_layer.workflow.container import build_container
 from agentic_layer.workflow.steps import LocalStepRunner
-from pdf_ingestion.config.settings import load_settings
+from pdf_ingestion.adapters.storage import ArtifactRoot, FsspecCanonicalDocumentStore
+from pdf_ingestion.adapters.storage.artifact_root import is_remote, location_uri
+from pdf_ingestion.config.settings import IngestionSettings, load_settings
 from pdf_ingestion.domain.enums.engines import OcrPolicy
 from pdf_ingestion.domain.models.request import PdfIngestionRequest
 from pdf_ingestion.factory import build_processor
@@ -27,10 +30,10 @@ WIDTH = 72
 
 @dataclass(slots=True)
 class PipelineOptions:
-    pdf: Path
+    pdf: str
     document_id: str
     tenant: str
-    output_dir: Path
+    output_dir: str
     config: Path | None
     force_reprocess: bool
     skip_ingest: bool
@@ -60,23 +63,20 @@ def _mask(url: str) -> str:
     return f"{scheme}://{credentials.split(':', 1)[0]}:***@{host}"
 
 
-def _find_canonical(output_dir: Path, document_id: str) -> Path:
-    canonical_dir = output_dir / "canonical"
-    matches = sorted(canonical_dir.glob(f"{document_id}.v*.canonical.json"))
-    if not matches:
+def _find_canonical(root: ArtifactRoot, document_id: str) -> str:
+    location = FsspecCanonicalDocumentStore(root).latest_location(document_id)
+    if location is None:
         raise SystemExit(
-            f"No canonical document for {document_id!r} in {canonical_dir}. "
+            f"No canonical document for {document_id!r} in {root.location('canonical')}. "
             "Run without --skip-ingest first."
         )
-    return matches[-1]
+    return location
 
 
-def _ingest(options: PipelineOptions) -> dict[str, Any]:
-    if not options.pdf.exists():
+def _ingest(options: PipelineOptions, settings: IngestionSettings) -> dict[str, Any]:
+    if not is_remote(options.pdf) and not Path(options.pdf).exists():
         raise SystemExit(f"PDF not found: {options.pdf}")
 
-    settings = load_settings(str(options.config) if options.config and options.config.exists() else None)
-    settings.output_dir = options.output_dir
     processor = build_processor(settings)
     request = PdfIngestionRequest(
         document_id=options.document_id,
@@ -115,12 +115,16 @@ async def run_platform(options: PipelineOptions) -> int:
         "Parsing, OCR, reading order and table extraction must be repeatable. "
         "We never let an LLM invent the source of truth."
     )
+    ingestion_settings = load_settings(
+        options.config if options.config and options.config.exists() else None
+    )
+    ingestion_settings.output_dir = options.output_dir
     if options.skip_ingest:
         print("\n  --skip-ingest: reusing a previously written canonical document.")
         ingest_meta: dict[str, Any] | None = None
     else:
         print("\n  Running pdf_ingestion (Docling first, PyMuPDF fallback, selective OCR)…")
-        ingest_meta = _ingest(options)
+        ingest_meta = _ingest(options, ingestion_settings)
         print("\n  Ingestion result")
         for key, value in ingest_meta.items():
             print(f"    {key:<28} {value}")
@@ -128,18 +132,22 @@ async def run_platform(options: PipelineOptions) -> int:
             print("\n  Ingestion did not accept the document. Stopping before the AI layer.")
             return 1
 
-    canonical_path = _find_canonical(options.output_dir, options.document_id)
-    canonical: dict[str, Any] = json.loads(canonical_path.read_text(encoding="utf-8"))
+    storage_options = ingestion_settings.output_storage_options
+    root = ArtifactRoot(options.output_dir, storage_options=storage_options)
+    canonical_location = _find_canonical(root, options.document_id)
+    canonical = read_canonical(
+        canonical_location, root=root.root, storage_options=storage_options
+    )
 
-    _header("STEP 2 of 6", "Inspect the projections written to disk")
+    _header("STEP 2 of 6", "Inspect the stored projections")
     _why(
         "Markdown, CSV tables and cropped PNGs are views of the canonical JSON. "
         "They exist so people and later tools can read the document without the PDF."
     )
-    print(f"\n  canonical : {canonical_path}")
-    print(f"  markdown  : {options.output_dir / 'markdown' / f'{options.document_id}.md'}")
-    print(f"  tables    : {options.output_dir / 'tables' / options.document_id}")
-    print(f"  assets    : {options.output_dir / 'assets'}")
+    print(f"\n  canonical : {canonical_location}")
+    print(f"  markdown  : {root.location(f'markdown/{options.document_id}.md')}")
+    print(f"  tables    : {root.location(f'tables/{options.document_id}')}")
+    print(f"  assets    : {root.location('assets')}")
     if ingest_meta:
         print(f"  pages     : {ingest_meta.get('page_count')}")
         print(f"  parser    : {ingest_meta.get('parser_used')}")
@@ -148,7 +156,8 @@ async def run_platform(options: PipelineOptions) -> int:
 
     overrides: dict[str, Any] = {
         "environment": "local",
-        "document_root": canonical_path.parent,
+        "document_root": root.location("canonical"),
+        "storage_options": storage_options,
     }
     if options.database_url:
         overrides["database_url"] = options.database_url
@@ -176,8 +185,8 @@ async def run_platform(options: PipelineOptions) -> int:
     event = build_canonicalized_event(
         canonical=canonical,
         tenant_id=options.tenant,
-        canonical_uri=canonical_path.as_uri(),
-        source_uri=options.pdf.as_uri(),
+        canonical_uri=location_uri(canonical_location),
+        source_uri=location_uri(options.pdf),
     )
     if settings.otel_enabled:
         # A completed run short-circuits before LangGraph, so Phoenix would stay empty.
@@ -304,9 +313,9 @@ async def run_platform(options: PipelineOptions) -> int:
     print(
         f"""
   Look at the files:
-    less {canonical_path}
-    less {options.output_dir / 'markdown' / f'{options.document_id}.md'}
-    ls   {options.output_dir / 'tables' / options.document_id}
+    {canonical_location}
+    {root.location(f'markdown/{options.document_id}.md')}
+    {root.location(f'tables/{options.document_id}')}
 
   Look at the database (adjust the port if you use option A on 5432):
     ./scripts/pg.sh psql

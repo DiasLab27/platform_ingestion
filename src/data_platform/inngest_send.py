@@ -26,28 +26,49 @@ from agentic_layer.config import Settings
 from agentic_layer.dagster_handoff.emitter import build_canonicalized_event
 from agentic_layer.events.keys import make_run_id
 from agentic_layer.events.names import EventName
+from agentic_layer.tools.document_store import read_canonical
+from pdf_ingestion.adapters.storage import ArtifactRoot, FsspecCanonicalDocumentStore
+from pdf_ingestion.adapters.storage.artifact_root import (
+    location_uri,
+    resolve_location,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CANONICAL = ROOT / "output" / "canonical" / "sample-report.v1.canonical.json"
+DEFAULT_OUTPUT = ROOT / "output"
+DEFAULT_DOCUMENT_ID = "sample-report"
 
 
-def _resolve_canonical(argument: str | None) -> Path:
-    path = Path(argument).expanduser().resolve() if argument else DEFAULT_CANONICAL
-    if not path.exists():
+def _default_canonical() -> str:
+    """The latest version of the sample that `platform-run` ingests by default."""
+    root = ArtifactRoot(DEFAULT_OUTPUT)
+    location = FsspecCanonicalDocumentStore(root).latest_location(DEFAULT_DOCUMENT_ID)
+    if location is None:
         raise SystemExit(
-            f"Canonical JSON not found: {path}\n"
-            "Run `platform-run` once first, or pass --canonical <file>."
+            f"No canonical document for {DEFAULT_DOCUMENT_ID!r} in {DEFAULT_OUTPUT}.\n"
+            "Run `platform-run` once first, or pass --canonical <path or URI>."
         )
-    return path
+    return location
 
 
-def build_inngest_payload(*, canonical_path: Path, tenant: str, fresh: bool) -> dict:
-    canonical = json.loads(canonical_path.read_text(encoding="utf-8"))
+def _load_canonical(location: str, settings: Settings) -> dict:
+    try:
+        return read_canonical(
+            location, root=settings.document_root, storage_options=settings.storage_options
+        )
+    except FileNotFoundError as exc:
+        raise SystemExit(
+            f"{exc}\nRun `platform-run` once first, or pass --canonical <path or URI>."
+        ) from exc
+    except ValueError as exc:
+        raise SystemExit(f"{exc}\nCheck AGENTIC_DOCUMENT_ROOT.") from exc
+
+
+def build_inngest_payload(*, canonical: dict, location: str, tenant: str, fresh: bool) -> dict:
     event = build_canonicalized_event(
         canonical=canonical,
         tenant_id=tenant,
-        canonical_uri=canonical_path.as_uri(),
-        source_uri=str(canonical.get("source_uri") or canonical_path),
+        canonical_uri=location_uri(location),
+        source_uri=str(canonical.get("source_uri") or location),
     )
     if fresh:
         suffix = f":{int(time.time())}:{uuid.uuid4().hex[:8]}"
@@ -68,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Invoke agentic-pipeline in the Inngest UI for an ingested document"
     )
-    parser.add_argument("--canonical", help="canonical JSON path")
+    parser.add_argument("--canonical", help="path or URI of the canonical JSON")
     parser.add_argument("--tenant", default="acme")
     parser.add_argument(
         "--fresh",
@@ -86,11 +107,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    canonical_path = _resolve_canonical(args.canonical)
-    payload = build_inngest_payload(
-        canonical_path=canonical_path, tenant=args.tenant, fresh=args.fresh
-    )
     settings = Settings()
+    location = resolve_location(args.canonical or _default_canonical())
+    payload = build_inngest_payload(
+        canonical=_load_canonical(location, settings),
+        location=location,
+        tenant=args.tenant,
+        fresh=args.fresh,
+    )
     base = (args.inngest_url or settings.inngest_base_url).rstrip("/")
     event_key = settings.inngest_event_key or "dev"
     url = f"{base}/e/{event_key}"

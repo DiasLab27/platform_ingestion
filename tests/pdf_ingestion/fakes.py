@@ -11,14 +11,15 @@ import pytest
 from pdf_ingestion.adapters.markdown.renderer import MarkdownCanonicalRenderer
 from pdf_ingestion.adapters.media.detector import MagicMediaDetector
 from pdf_ingestion.adapters.security.malware import NoOpMalwareScanner
-from pdf_ingestion.adapters.storage.local import (
+from pdf_ingestion.adapters.storage import (
+    ArtifactRoot,
+    FsspecCanonicalDocumentStore,
+    FsspecMarkdownArtifactStore,
+    FsspecQuarantineStore,
+    FsspecTableCsvStore,
+    FsspecVisualAssetStore,
     InMemoryAuditRepository,
     InMemoryIdempotencyRepository,
-    LocalCanonicalDocumentStore,
-    LocalMarkdownArtifactStore,
-    LocalQuarantineStore,
-    LocalTableCsvStore,
-    LocalVisualAssetStore,
 )
 from pdf_ingestion.application.services.pdf_ingestion_processor import PdfIngestionProcessor
 from pdf_ingestion.domain.enums.engines import ExtractionMethod, ParserName
@@ -225,12 +226,15 @@ def processor_factory(tmp_output: Path):
         governance: Any = None,
         limits: LimitsConfig | None = None,
         retry: RetryConfig | None = None,
+        output: ArtifactRoot | None = None,
+        idempotency: Any = None,
     ) -> tuple[PdfIngestionProcessor, dict[str, Any]]:
         docling = docling or FakeParser("docling")
         pymupdf = pymupdf or FakeParser("pymupdf")
         paddle = paddle or FakeOcr("paddleocr")
         tesseract = tesseract or FakeOcr("tesseract")
         source = source or FakeSourceAdapter()
+        root = output or ArtifactRoot(tmp_output)
         events = InMemoryEventPublisher()
         gov = governance if governance is not None else LoggingGovernancePublisher()
         proc = PdfIngestionProcessor(
@@ -242,12 +246,12 @@ def processor_factory(tmp_output: Path):
             page_renderer=FakeRenderer(),
             paddle_ocr=paddle,
             tesseract_ocr=tesseract,
-            visual_asset_store=LocalVisualAssetStore(tmp_output),
-            canonical_store=LocalCanonicalDocumentStore(tmp_output / "canonical"),
-            markdown_store=LocalMarkdownArtifactStore(tmp_output / "markdown"),
-            quarantine_store=LocalQuarantineStore(tmp_output / "quarantine"),
-            table_csv_store=LocalTableCsvStore(tmp_output / "tables"),
-            idempotency_repository=InMemoryIdempotencyRepository(),
+            visual_asset_store=FsspecVisualAssetStore(root),
+            canonical_store=FsspecCanonicalDocumentStore(root),
+            markdown_store=FsspecMarkdownArtifactStore(root),
+            quarantine_store=FsspecQuarantineStore(root),
+            table_csv_store=FsspecTableCsvStore(root),
+            idempotency_repository=idempotency or InMemoryIdempotencyRepository(),
             markdown_renderer=MarkdownCanonicalRenderer(),
             event_publisher=events,
             governance_publisher=gov,

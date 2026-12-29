@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Start the container stack, send one document through Inngest, approve it through
+# Start the container stack, send one document from object storage through Inngest, approve it through
 # the review API and check the approved record in PostgreSQL. Uses its own project name, ports and volumes, removed at the end.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export COMPOSE_PROJECT_NAME=agentic-smoke API_PORT="${API_PORT:-18000}" INNGEST_PORT="${INNGEST_PORT:-18288}"
+export COMPOSE_PROJECT_NAME=agentic-smoke API_PORT="${API_PORT:-18000}" INNGEST_PORT="${INNGEST_PORT:-18288}" S3_PORT="${S3_PORT:-18333}"
 # Ignore .env and the caller's settings: the test must never use a real model or key.
 export AGENTIC_LLM_PROVIDER=stub OPENAI_API_KEY='' AGENTIC_REVIEW_API_KEYS='[]'
 compose() { docker compose --env-file /dev/null "$@"; }
 finish() {
     local status=$?
-    [ "$status" -eq 0 ] || compose logs --tail 40 migrate api inngest
+    [ "$status" -eq 0 ] || compose logs --tail 40 migrate api inngest storage
     compose down --volumes --timeout 3 >/dev/null 2>&1
     exit "$status"
 }
@@ -26,8 +26,10 @@ curl --fail --silent "http://127.0.0.1:$API_PORT/health"; echo
 code="$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$API_PORT/api/reviews")"
 [ "$code" = 401 ] || { echo "expected 401 without a reviewer key, got $code" >&2; exit 1; }
 
-canonical=/data/canonical/sample.v1.canonical.json
-compose exec -T api sh -c "mkdir -p /data/canonical && cat > $canonical" < examples/sample_canonical.json
+canonical=s3://documents/canonical/sample.v1.canonical.json
+compose exec -T api python -c 'import fsspec, sys
+with fsspec.open(sys.argv[1], "wb") as file:
+    file.write(sys.stdin.buffer.read())' "$canonical" < examples/sample_canonical.json
 
 reviews="http://127.0.0.1:$API_PORT/api/reviews"
 review=""

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -77,8 +77,10 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=15.0, gt=0)
     max_document_chars_per_tool_call: int = Field(default=20_000, gt=0)
 
-    # Canonical document access
-    document_root: Path = Path("./output")
+    # Canonical documents: a local directory or an object storage URI such as
+    # s3://bucket/prefix. Remote documents are only read from below this root.
+    document_root: Annotated[str, BeforeValidator(str)] = "./output"
+    storage_options: dict[str, Any] = Field(default_factory=dict)
 
     thresholds: Thresholds = Field(default_factory=Thresholds)
 

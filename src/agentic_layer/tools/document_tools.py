@@ -50,7 +50,7 @@ class GetDocumentPagesTool(Tool[GetPagesInput, GetPagesOutput]):
     async def _run(self, ctx: ToolContext, payload: GetPagesInput) -> GetPagesOutput:
         if not ctx.canonical_uri:
             raise ToolError("No canonical_uri bound to this tool context")
-        view = self._store.load(ctx.canonical_uri)
+        view = await self._store.aload(ctx.canonical_uri)
         wanted = payload.page_numbers or [p.page_number for p in view.pages[:5]]
         budget = payload.max_chars
         pages: list[PageContent] = []
@@ -105,7 +105,7 @@ class GetDocumentSectionTool(Tool[GetSectionInput, GetSectionOutput]):
     async def _run(self, ctx: ToolContext, payload: GetSectionInput) -> GetSectionOutput:
         if not ctx.canonical_uri:
             raise ToolError("No canonical_uri bound to this tool context")
-        view = self._store.load(ctx.canonical_uri)
+        view = await self._store.aload(ctx.canonical_uri)
         target = payload.section.strip().lower()
         collected: list[str] = []
         capturing = False

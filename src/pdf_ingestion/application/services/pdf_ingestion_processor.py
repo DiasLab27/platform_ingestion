@@ -47,7 +47,6 @@ from pdf_ingestion.domain.enums.engines import (
 from pdf_ingestion.domain.exceptions.taxonomy import (
     FileSizeViolationError,
     InvalidPdfSignatureError,
-    MalwareDetectedError,
     OcrFailure,
     ParserFailure,
     ParserUnacceptableOutput,
@@ -303,6 +302,7 @@ class PdfIngestionProcessor:
             )
 
             self._idempotency.put(
+                request.document_id,
                 context.idempotency_key,
                 {
                     "document_id": request.document_id,
@@ -311,6 +311,7 @@ class PdfIngestionProcessor:
                     "canonical_location": canonical_location,
                     "markdown_location": markdown_location,
                     "tables_location": tables_location,
+                    "table_csv_count": table_export.table_count,
                     "status": status.value,
                     "quality_outcome": quality.outcome.value,
                 },
@@ -391,9 +392,7 @@ class PdfIngestionProcessor:
         artifact.media_type = media_type
 
         try:
-            self._malware.scan(artifact.local_path)
-        except MalwareDetectedError:
-            raise
+            self._retry.run(lambda: self._malware.scan(artifact.local_path))
         except SecurityFailure:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -402,11 +401,19 @@ class PdfIngestionProcessor:
         if artifact.is_encrypted and not artifact.encryption_supported:
             raise UnsupportedEncryptionError()
 
-        self._emit(DOCUMENT_VALIDATED, context, attributes={"media_type": media_type})
+        self._emit(
+            DOCUMENT_VALIDATED,
+            context,
+            attributes={
+                "media_type": media_type,
+                "malware_scanner": type(self._malware).__name__,
+            },
+        )
 
     def _maybe_idempotent_replay(self, context: ParsingContext) -> ProcessingResult | None:
         assert context.idempotency_key
-        existing = self._idempotency.get(context.idempotency_key)
+        document_id = context.request.document_id
+        existing = self._idempotency.get(document_id, context.idempotency_key)
         if existing is None:
             return None
         if context.request.force_reprocess:
@@ -414,7 +421,11 @@ class PdfIngestionProcessor:
             # the same idempotency key material without duplicating the canonical identity.
             return None
 
-        canonical = self._canonical_store.get_by_idempotency_key(context.idempotency_key)
+        canonical = self._canonical_store.get(
+            document_id, execution_version=int(existing["execution_version"])
+        )
+        if canonical is None:
+            return None  # the stored result is gone: process the document again
         completed = utc_now()
         outcome = existing.get("quality_outcome")
         status_raw = existing.get("status", ProcessingStatus.ACCEPTED.value)
@@ -428,15 +439,17 @@ class PdfIngestionProcessor:
             idempotent_replay=True,
             execution_version=int(existing.get("execution_version", 1)),
             checksum_sha256=context.checksum_sha256,
-            page_count=canonical.page_count if canonical else 0,
-            parser_used=canonical.primary_parser if canonical else ParserName.NONE,
-            ocr_page_count=len(canonical.ocr_page_numbers) if canonical else 0,
-            visual_asset_count=canonical.visual_asset_count if canonical else 0,
+            page_count=canonical.page_count,
+            parser_used=canonical.primary_parser,
+            ocr_page_count=len(canonical.ocr_page_numbers),
+            visual_asset_count=canonical.visual_asset_count,
+            table_csv_count=int(existing.get("table_csv_count", 0)),
             contract_version=context.request.contract_version,
             parser_policy_version=context.request.parser_policy_version,
             canonical_document=canonical,
             canonical_document_location=existing.get("canonical_location"),
             markdown_location=existing.get("markdown_location"),
+            tables_location=existing.get("tables_location"),
             processing_duration_ms=0,
             started_at=context.started_at,
             completed_at=completed,

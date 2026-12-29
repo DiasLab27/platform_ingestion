@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pdf_ingestion.domain.models.common import LimitsConfig, RetryConfig
@@ -15,7 +15,9 @@ from pdf_ingestion.domain.models.common import LimitsConfig, RetryConfig
 class IngestionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PDF_INGEST_", env_nested_delimiter="__")
 
-    output_dir: Path = Path("./output")
+    # A local directory or an object storage URI such as s3://bucket/prefix.
+    output_dir: Annotated[str, BeforeValidator(str)] = "./output"
+    output_storage_options: dict[str, Any] = Field(default_factory=dict)
     tmp_dir: Path | None = None
     max_file_bytes: int = 100 * 1024 * 1024
     contract_version: str = "1.0.0"
@@ -40,6 +42,13 @@ class IngestionSettings(BaseSettings):
     openmetadata_host: str | None = None
     openmetadata_jwt: str | None = None
     delta_table_uri: str | None = None
+
+    malware_scanner: Literal["none", "clamd"] = "none"
+    clamd_host: str = "localhost"
+    clamd_port: int = 3310
+    clamd_timeout_seconds: float = 120.0
+
+    # Options for reading source documents.
     fsspec_storage_options: dict[str, Any] = Field(default_factory=dict)
 
     def limits(self) -> LimitsConfig:
@@ -65,11 +74,13 @@ class IngestionSettings(BaseSettings):
 
 
 def load_settings(path: str | Path | None = None) -> IngestionSettings:
+    """Read the YAML file, if any; environment variables take precedence over it."""
     data: dict[str, Any] = {}
     if path is not None:
         raw = Path(path).read_text(encoding="utf-8")
         loaded = yaml.safe_load(raw) or {}
         if not isinstance(loaded, dict):
             raise ValueError("Config root must be a mapping")
-        data = loaded
+        from_environment = IngestionSettings().model_fields_set
+        data = {key: value for key, value in loaded.items() if key not in from_environment}
     return IngestionSettings(**data)

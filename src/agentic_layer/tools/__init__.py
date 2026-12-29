@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agentic_layer.tools.base import AuditLog, Tool, ToolContext, ToolError
 from agentic_layer.tools.document_store import CanonicalDocumentStore, CanonicalView
@@ -44,13 +45,16 @@ class Toolbox:
     def build(
         cls,
         *,
-        document_root: Path | None = None,
+        document_root: str | Path | None = None,
+        storage_options: dict[str, Any] | None = None,
         document_store: CanonicalDocumentStore | None = None,
         semantic_index: SemanticIndex | None = None,
         audit_log: AuditLog | None = None,
     ) -> Toolbox:
         log = audit_log or AuditLog()
-        store = document_store or CanonicalDocumentStore(root=document_root)
+        store = document_store or CanonicalDocumentStore(
+            root=document_root, storage_options=storage_options
+        )
         index = semantic_index or InMemorySemanticIndex()
         return cls(
             audit_log=log,
