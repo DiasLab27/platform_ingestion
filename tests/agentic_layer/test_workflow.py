@@ -5,12 +5,15 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from sqlalchemy import func, select
+
 from agentic_layer.config import Settings, Thresholds
 from agentic_layer.dagster_handoff.emitter import build_canonicalized_event
 from agentic_layer.events.keys import make_review_id
 from agentic_layer.events.publisher import InMemoryEventPublisher
 from agentic_layer.events.schemas import DocumentCanonicalizedEvent
 from agentic_layer.llm.client import StubLLMClient
+from agentic_layer.persistence.models import DocumentPassage
 from agentic_layer.schemas.review import ReviewDecision, ReviewStatus
 from agentic_layer.tools import Toolbox
 from agentic_layer.workflow.container import Container, build_container
@@ -197,7 +200,10 @@ async def test_downstream_consumers_are_idempotent(
         await container.catalog_sync.handle(approved)  # type: ignore[arg-type]
         await container.delta_writer.handle(approved)  # type: ignore[arg-type]
 
-    assert len(container.vector_indexer.index) == 1
+    async with container.database.session() as session:
+        passages = await session.scalar(select(func.count()).select_from(DocumentPassage))
+    indexed = await container.vector_indexer.handle(approved)  # type: ignore[arg-type]
+    assert indexed["vectors"] == passages > 0
     assert len(container.catalog_sync.entities) == 1
     assert len(container.delta_writer.rows) == 1
 

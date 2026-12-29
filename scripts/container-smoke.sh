@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start the container stack, send one document from object storage through Inngest, approve it through
-# the review API and check the approved record in PostgreSQL. Uses its own project name, ports and volumes, removed at the end.
+# the review API, then check the approved record in PostgreSQL and find it through the search API.
+# Uses its own project name, ports and volumes, removed at the end.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -53,8 +54,18 @@ curl --fail --silent -H "Authorization: Bearer $key" -H 'content-type: applicati
 query="SELECT approved_by FROM approved_document_intelligence"
 for _ in $(seq 30); do
     approved="$(compose exec -T postgres psql -U agentic -Atc "$query")"
-    [ "$approved" != smoke ] || { echo "approved record stored, approved by: $approved"; exit 0; }
+    [ "$approved" != smoke ] || break
     sleep 1
 done
-echo "the approval never reached PostgreSQL" >&2
+[ "$approved" = smoke ] || { echo "the approval never reached PostgreSQL" >&2; exit 1; }
+echo "approved record stored, approved by: $approved"
+
+search="conveyor purchase order"
+for _ in $(seq 30); do
+    found="$(curl --fail --silent -H "Authorization: Bearer $key" -H 'content-type: application/json' \
+        -d '{"query": "'"$search"'"}' "http://127.0.0.1:$API_PORT/api/search")"
+    [ "$found" = "[]" ] || { echo "found by search: $found"; exit 0; }
+    sleep 1
+done
+echo "the approved document never became searchable" >&2
 exit 1

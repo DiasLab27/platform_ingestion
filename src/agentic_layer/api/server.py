@@ -1,9 +1,10 @@
 """FastAPI application.
 
-Serves two things:
+Serves three things:
 
 * `/api/inngest`  - the Inngest function endpoint (registered when the SDK is installed)
 * `/api/reviews`  - the human review API
+* `/api/search`   - search over approved documents
 
 Run with:  uvicorn agentic_layer.api.server:app --reload
 """
@@ -18,6 +19,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from agentic_layer.api.review_api import router as review_router
+from agentic_layer.api.search_api import router as search_router
 from agentic_layer.config import get_settings
 from agentic_layer.workflow.container import Container, build_container
 
@@ -71,6 +73,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(review_router)
+    app.include_router(search_router)
 
     @app.get("/health")
     async def health() -> dict[str, Any]:

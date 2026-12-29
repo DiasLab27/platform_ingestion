@@ -1,8 +1,8 @@
 """Retrieval tools.
 
-The default backend is a deterministic bag-of-words index over a small knowledge
-base so the reference implementation runs without a vector database. Swap
-`SemanticIndex` for pgvector/Qdrant/Weaviate without touching the nodes.
+Services search approved documents through `agentic_layer.search.PgVectorIndex`.
+`InMemorySemanticIndex` is a bag-of-words index over a small sample knowledge base,
+for unit tests and the offline evaluation, which run without a database.
 """
 
 from __future__ import annotations
@@ -32,16 +32,19 @@ class SearchHit(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     snippet: str = ""
     document_type: str | None = None
+    page_number: int | None = None
 
 
 class SemanticIndex(Protocol):
-    """Minimal retrieval contract; implement for a real vector store."""
+    """Minimal retrieval contract. Results must never leave the given tenant."""
 
-    def search(self, query: str, limit: int) -> list[SearchHit]: ...
+    async def search(
+        self, query: str, limit: int, *, tenant_id: str, exclude_document_id: str | None = None
+    ) -> list[SearchHit]: ...
 
 
 class InMemorySemanticIndex:
-    """Cosine similarity over term-frequency vectors — no external services."""
+    """Cosine similarity over term-frequency vectors of samples shared by all tenants."""
 
     def __init__(self, documents: list[dict] | None = None) -> None:
         self._documents = documents if documents is not None else KNOWLEDGE_BASE
@@ -49,14 +52,16 @@ class InMemorySemanticIndex:
             (doc, Counter(_tokens(f"{doc['title']} {doc['text']}"))) for doc in self._documents
         ]
 
-    def search(self, query: str, limit: int) -> list[SearchHit]:
+    async def search(
+        self, query: str, limit: int, *, tenant_id: str, exclude_document_id: str | None = None
+    ) -> list[SearchHit]:
         query_vector = Counter(_tokens(query))
         if not query_vector:
             return []
         hits: list[SearchHit] = []
         for doc, vector in self._vectors:
             shared = set(query_vector) & set(vector)
-            if not shared:
+            if not shared or doc["document_id"] == exclude_document_id:
                 continue
             dot = sum(query_vector[term] * vector[term] for term in shared)
             norm = math.sqrt(sum(v * v for v in query_vector.values())) * math.sqrt(
@@ -101,7 +106,8 @@ class SemanticSearchTool(Tool[SemanticSearchInput, SemanticSearchOutput]):
         self._index = index or InMemorySemanticIndex()
 
     async def _run(self, ctx: ToolContext, payload: SemanticSearchInput) -> SemanticSearchOutput:
-        return SemanticSearchOutput(hits=self._index.search(payload.query, payload.limit))
+        hits = await self._index.search(payload.query, payload.limit, tenant_id=ctx.tenant_id)
+        return SemanticSearchOutput(hits=hits)
 
 
 class RelatedDocumentsInput(BaseModel):
@@ -132,11 +138,15 @@ class GetRelatedDocumentsTool(Tool[RelatedDocumentsInput, RelatedDocumentsOutput
     async def _run(
         self, ctx: ToolContext, payload: RelatedDocumentsInput
     ) -> RelatedDocumentsOutput:
-        hits = self._index.search(payload.query, payload.limit * 2)
+        hits = await self._index.search(
+            payload.query,
+            payload.limit * 2,
+            tenant_id=ctx.tenant_id,
+            exclude_document_id=ctx.document_id,
+        )
         if payload.document_type:
             hits = [hit for hit in hits if hit.document_type == payload.document_type] or hits
-        related = [hit for hit in hits if hit.document_id != ctx.document_id]
-        return RelatedDocumentsOutput(related=related[: payload.limit])
+        return RelatedDocumentsOutput(related=hits[: payload.limit])
 
 
 __all__ = [

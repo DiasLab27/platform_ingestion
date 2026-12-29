@@ -22,11 +22,13 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 SETUP_HINT = """
 Could not reach PostgreSQL at {dsn}.
 
-Create the role and databases once (as a PostgreSQL superuser):
+Create the role and databases once (as a PostgreSQL superuser; needs pgvector 0.8+):
 
   sudo -u postgres psql -c "CREATE ROLE agentic LOGIN PASSWORD 'agentic';" \\
                        -c "CREATE DATABASE agentic OWNER agentic;" \\
                        -c "CREATE DATABASE agentic_test OWNER agentic;"
+  sudo -u postgres psql -d agentic -c "CREATE EXTENSION vector;"
+  sudo -u postgres psql -d agentic_test -c "CREATE EXTENSION vector;"
 
 Then re-run this command. Original error: {error}
 """
