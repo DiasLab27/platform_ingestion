@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments and secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Pipeline outputs and local state
+output/
+.tmp/
+.dagster/
+*.db
+*.db-journal
+
+# Source documents: may be confidential or third-party copyright.
+# Only the synthetic sample is versioned.
+*.pdf
+*.docx
+*.odt
+!examples/sample_report.pdf
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+.~lock.*

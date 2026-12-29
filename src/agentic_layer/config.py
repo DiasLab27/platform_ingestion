@@ -1,0 +1,84 @@
+"""Environment-driven settings. Every value has a local-friendly default."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Thresholds(BaseSettings):
+    """Deterministic policy thresholds — never derived from LLM self-reports alone."""
+
+    model_config = SettingsConfigDict(env_prefix="AGENTIC_", extra="ignore")
+
+    classification_confidence_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    metadata_confidence_threshold: float = Field(default=0.60, ge=0.0, le=1.0)
+    quality_score_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
+    compliance_risk_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
+    auto_approve_risk_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    quality_reprocess_score: float = Field(default=0.35, ge=0.0, le=1.0)
+
+
+class Settings(BaseSettings):
+    """Application settings shared by the graph, workflow, API and scripts."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="AGENTIC_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    environment: str = "local"
+
+    # Persistence — local PostgreSQL, no container required
+    database_url: str = "postgresql+asyncpg://agentic:agentic@localhost:5432/agentic"
+    checkpoint_database_url: str = "postgresql://agentic:agentic@localhost:5432/agentic"
+
+    # LLM
+    llm_provider: str = "stub"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 60.0
+    llm_max_output_tokens: int = 2048
+
+    # Inngest
+    inngest_app_id: str = "agentic-layer"
+    inngest_dev: bool = True
+    inngest_base_url: str = "http://localhost:8288"
+    inngest_event_key: str = ""
+    inngest_signing_key: str = ""
+
+    # Observability
+    otel_enabled: bool = False
+    otel_endpoint: str = "http://localhost:6006/v1/traces"
+    otel_service_name: str = "agentic-layer"
+
+    # Bounded reasoning limits (LangGraph owns these loops)
+    max_classification_retries: int = Field(default=1, ge=0, le=3)
+    max_metadata_attempts: int = Field(default=2, ge=1, le=4)
+
+    # Tool guardrails
+    tool_timeout_seconds: float = Field(default=15.0, gt=0)
+    max_document_chars_per_tool_call: int = Field(default=20_000, gt=0)
+
+    # Canonical document access
+    document_root: Path = Path("./output")
+
+    thresholds: Thresholds = Field(default_factory=Thresholds)
+
+    @property
+    def psycopg_dsn(self) -> str:
+        """`database_url` without the SQLAlchemy driver suffix (psql/psycopg form)."""
+        return self.database_url.replace("+asyncpg", "").replace("+psycopg", "")
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Cached settings accessor used by long-lived processes."""
+    return Settings()
+
+
+__all__ = ["Settings", "Thresholds", "get_settings"]

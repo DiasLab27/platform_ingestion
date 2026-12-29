@@ -1,0 +1,40 @@
+# Example configuration for the deterministic PDF ingestion pipeline.
+# Override any key with env vars: PDF_INGEST_OUTPUT_DIR, PDF_INGEST_MAX_FILE_BYTES, etc.
+
+output_dir: ./output
+tmp_dir: null
+
+max_file_bytes: 104857600  # 100 MiB
+contract_version: "1.0.0"
+parser_policy_version: "1.0.0"
+
+# Transient retry (independent of parser/OCR fallback)
+retry_max_attempts: 3
+retry_initial_delay_seconds: 0.5
+retry_max_delay_seconds: 30.0
+retry_multiplier: 2.0
+retry_jitter: 0.2
+
+# OCR / rendering bounds
+max_concurrent_ocr_pages: 2
+page_render_dpi: 200
+min_text_chars_for_usable_page: 20
+min_doc_text_chars: 50
+min_ocr_confidence: 0.35
+max_empty_page_ratio: 0.85
+max_failed_page_ratio: 0.5
+
+# Optional integrations (ingestion succeeds even if these are down)
+kafka_bootstrap_servers: null
+kafka_topic: document.lifecycle
+openmetadata_host: null
+openmetadata_jwt: null
+delta_table_uri: null
+
+# fsspec storage options for S3/ADLS/GCS
+# fsspec_storage_options:
+#   key: ${AWS_ACCESS_KEY_ID}
+#   secret: ${AWS_SECRET_ACCESS_KEY}
+#   client_kwargs:
+#     region_name: eu-west-1
+fsspec_storage_options: {}
