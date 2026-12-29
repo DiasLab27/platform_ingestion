@@ -48,6 +48,7 @@ uv run platform-run --pdf path/to/file.pdf --document-id my-document
 | `pdf-ingest` | Ingestion only |
 | `agentic-demo` | Intelligence layer only, on the sample canonical document |
 | `agentic-eval` | Score the labelled evaluation dataset |
+| `agentic-create-key` | Generate a reviewer key for the review API |
 | `platform-inngest-send` | Send an ingested document to Inngest |
 
 Services: `uv run uvicorn agentic_layer.api.server:app --port 8000` (review API and Inngest
@@ -72,6 +73,19 @@ docs/           architecture, guides and decision records
 
 Never commit `.env` or real documents. `.gitignore` blocks both, except the synthetic sample.
 
+## Review API access
+
+Every `/api/reviews` route needs a reviewer key. Each key fixes the reviewer's identity and
+tenant, so neither can be set in a request. Create one per reviewer and tenant:
+
+```bash
+uv run agentic-create-key --reviewer-id jane.doe --tenant-id acme
+```
+
+Add the printed entry to `AGENTIC_REVIEW_API_KEYS` (format in [.env.example](.env.example)),
+restart the API, and call it with `Authorization: Bearer <key>`. Remove the entry to revoke
+the key. Serve the API over HTTPS outside local development.
+
 ## Development
 
 ```bash
@@ -88,7 +102,8 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 
 | Area | Today | Needed |
 |---|---|---|
-| Review API | No authentication; `reviewer_id` is taken from the request | Authentication, authorisation, tenant isolation |
+| Review API | Static bearer keys, one reviewer and tenant each; no expiry or rate limiting | TLS, rate limiting, single sign-on if required |
+| Inngest endpoint | Development mode, unsigned | `AGENTIC_INNGEST_DEV=false` with event and signing keys |
 | Downstream consumers | Vector index, catalog, Delta and notification handlers only write to memory | Real integrations |
 | Malware scan | No-op by default | ClamAV or equivalent adapter |
 | Database schema | `create_all` at startup | Versioned migrations (Alembic) |
