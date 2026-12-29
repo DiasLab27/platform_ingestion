@@ -54,6 +54,26 @@ uv run platform-run --pdf path/to/file.pdf --document-id my-document
 Services: `uv run uvicorn agentic_layer.api.server:app --port 8000` (review API and Inngest
 endpoint) and `uv run dagster dev -m data_platform.dagster_defs` (needs `--extra dagster`).
 
+## Containers
+
+```bash
+docker compose up --build        # API :8000, Inngest :8288, PostgreSQL
+docker compose --profile pipeline run --rm pipeline   # ingest the sample PDF
+```
+
+One [Dockerfile](Dockerfile) builds two images, both running as a non-root user:
+
+| Target | Contents |
+|---|---|
+| `api` | Review API, Inngest endpoint, `platform-initdb` |
+| `pipeline` | PDF parsers, `platform-run`, Dagster. About 11 GB, because it includes PyTorch with CUDA and the parser models, so it needs no downloads at runtime |
+
+Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
+`.env`. It is a **local** stack with a fixed password and an unsigned Inngest dev server. To
+deploy the images, use a managed PostgreSQL, inject secrets from your platform, run
+`platform-initdb` as a one-off job before each release, and share the `/data` volume between
+the containers. `./scripts/container-smoke.sh` tests the API image end to end.
+
 ## Layout
 
 ```text
@@ -126,7 +146,7 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Malware scan | No-op by default | ClamAV or equivalent adapter |
 | Artifact storage | Local filesystem | Object storage adapters |
 | Knowledge tools | In-memory taxonomy, master data and search index | Real sources |
-| Deployment | None | Container image, secrets management, infrastructure as code |
+| Deployment | Container images and a local Compose stack | Image registry, secrets management, TLS, infrastructure as code |
 
 ## Documentation
 

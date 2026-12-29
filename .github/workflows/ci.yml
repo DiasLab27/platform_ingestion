@@ -33,3 +33,12 @@ jobs:
       - run: uv sync --locked --extra dev --extra inngest
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync pytest
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The pipeline image is several GB, so only the API image is built here.
+      - run: docker build --target api --tag agentic-platform-api .
+      - run: ./scripts/container-smoke.sh

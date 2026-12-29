@@ -1,0 +1,65 @@
+# Local stack. The database password and the Inngest dev server are for
+# development only: do not expose or deploy this file as it is.
+#
+#   docker compose up --build                          API, Inngest and PostgreSQL
+#   docker compose --profile pipeline run --rm pipeline   ingest the sample PDF
+
+x-environment: &environment
+  AGENTIC_DATABASE_URL: postgresql+asyncpg://agentic:agentic@postgres:5432/agentic
+  AGENTIC_CHECKPOINT_DATABASE_URL: postgresql://agentic:agentic@postgres:5432/agentic
+  AGENTIC_INNGEST_BASE_URL: http://inngest:8288
+  AGENTIC_LLM_PROVIDER: ${AGENTIC_LLM_PROVIDER:-stub}
+  AGENTIC_REVIEW_API_KEYS: ${AGENTIC_REVIEW_API_KEYS:-[]}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: agentic
+      POSTGRES_PASSWORD: agentic
+      POSTGRES_DB: agentic
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "agentic"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    image: agentic-platform-api
+    build: &api-build {context: ., target: api}
+    command: platform-initdb
+    environment: *environment
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    image: agentic-platform-api
+    build: *api-build
+    environment:
+      <<: *environment
+      INNGEST_DEV: http://inngest:8288
+    volumes: [documents:/data]
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  inngest:
+    image: inngest/inngest:v1.60.0
+    command: inngest dev -u http://api:8000/api/inngest --no-discovery
+    ports: ["127.0.0.1:${INNGEST_PORT:-8288}:8288"]
+    depends_on:
+      api: {condition: service_healthy}
+
+  pipeline:
+    image: agentic-platform-pipeline
+    build: {context: ., target: pipeline}
+    profiles: [pipeline]
+    environment: *environment
+    volumes: [documents:/data]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+volumes:
+  postgres:
+  documents:
