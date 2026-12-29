@@ -22,7 +22,7 @@ async def load_context(state: DocumentState, deps: GraphDeps) -> dict:
         run_id=state.get("run_id", ""),
         tenant_id=state.get("tenant_id", ""),
     ) as active:
-        view = deps.toolbox.document_store.load(state["canonical_uri"])
+        view = await deps.toolbox.document_store.aload(state["canonical_uri"])
         page_numbers = [page.page_number for page in view.pages[:CONTEXT_PAGES]]
         pages = await deps.toolbox.get_document_pages.call(
             ctx, page_numbers=page_numbers, max_chars=EXCERPT_CHARS

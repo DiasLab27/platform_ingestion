@@ -13,9 +13,9 @@ Python 3.12–3.14. Pythonic Config classes break when annotations are postponed
 """
 
 import asyncio
-import json
 from pathlib import Path
 
+from pdf_ingestion.adapters.storage.artifact_root import location_uri
 from pdf_ingestion.config.settings import load_settings
 from pdf_ingestion.domain.enums.engines import OcrPolicy
 from pdf_ingestion.domain.models.request import PdfIngestionRequest
@@ -73,7 +73,7 @@ def canonical_pdf_document(context):
     """Parse the PDF into CanonicalDocument + markdown + tables + assets."""
     cfg = context.op_config
     settings = load_settings()
-    settings.output_dir = Path(cfg["output_dir"])
+    settings.output_dir = cfg["output_dir"]
     processor = build_processor(settings)
     result = processor.process(
         PdfIngestionRequest(
@@ -113,21 +113,23 @@ def quality_accepted(canonical_pdf_document):
     deps=[canonical_pdf_document],
 )
 def agentic_handoff(context, canonical_pdf_document):
-    """Emit document.canonicalized after the canonical JSON is on disk."""
+    """Emit document.canonicalized after the canonical JSON is stored."""
     from agentic_layer.config import get_settings
     from agentic_layer.dagster_handoff.emitter import CanonicalizedEventEmitter
     from agentic_layer.events.publisher import IdempotentEventPublisher, InngestEventPublisher
     from agentic_layer.persistence.database import Database
     from agentic_layer.persistence.repositories import EmittedEventRepository
+    from agentic_layer.tools.document_store import read_canonical
 
     location = canonical_pdf_document.get(
         "canonical_document_location"
     ) or canonical_pdf_document.get("canonical_uri")
     if not location:
         raise RuntimeError("Ingestion did not return a canonical document location.")
-    canonical_path = Path(location)
-    canonical = json.loads(canonical_path.read_text(encoding="utf-8"))
     settings = get_settings()
+    canonical = read_canonical(
+        location, root=settings.document_root, storage_options=settings.storage_options
+    )
     database = Database(settings.database_url)
 
     async def _emit():
@@ -143,7 +145,7 @@ def agentic_handoff(context, canonical_pdf_document):
         try:
             event = await emitter.emit_from_dict(
                 canonical,
-                canonical_uri=canonical_path.as_uri(),
+                canonical_uri=location_uri(location),
                 source_uri=canonical_pdf_document.get("source_uri"),
                 tenant_id=canonical_pdf_document.get("tenant_id"),
             )

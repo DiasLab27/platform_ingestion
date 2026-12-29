@@ -18,10 +18,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project --extra inngest --extra llm
+    uv sync --locked --no-install-project --extra cloud --extra inngest --extra llm
 COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --extra inngest --extra llm
+    uv sync --locked --extra cloud --extra inngest --extra llm
 
 FROM python:3.12-slim-bookworm AS build-pipeline
 COPY --from=uv /uv /usr/local/bin/uv
@@ -29,10 +29,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project --extra parsers --extra dagster --extra llm
+    uv sync --locked --no-install-project --extra cloud --extra parsers --extra dagster --extra llm
 COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --extra parsers --extra dagster --extra llm
+    uv sync --locked --extra cloud --extra parsers --extra dagster --extra llm
 
 FROM base AS pipeline
 # Shared libraries that OpenCV loads at import time.

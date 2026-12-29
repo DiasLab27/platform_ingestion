@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_settings(args.config)
     if args.output_dir:
-        settings.output_dir = type(settings.output_dir)(args.output_dir)
+        settings.output_dir = args.output_dir
 
     processor = build_processor(settings)
     request = PdfIngestionRequest(

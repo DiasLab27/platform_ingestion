@@ -37,7 +37,7 @@ class MediaDetector(Protocol):
 @runtime_checkable
 class MalwareScanner(Protocol):
     def scan(self, path: Path) -> None:
-        """Raise SecurityFailure if malware detected."""
+        """Raise SecurityFailure if the file is infected or cannot be fully scanned."""
         ...
 
 
@@ -98,9 +98,6 @@ class CanonicalDocumentStore(Protocol):
     def get(self, document_id: str, *, execution_version: int | None = None) -> CanonicalDocument | None:
         ...
 
-    def get_by_idempotency_key(self, idempotency_key: str) -> CanonicalDocument | None:
-        ...
-
 
 @runtime_checkable
 class MarkdownArtifactStore(Protocol):
@@ -121,9 +118,9 @@ class QuarantineStore(Protocol):
 
 @runtime_checkable
 class IdempotencyRepository(Protocol):
-    def get(self, idempotency_key: str) -> dict[str, Any] | None: ...
+    def get(self, document_id: str, idempotency_key: str) -> dict[str, Any] | None: ...
 
-    def put(self, idempotency_key: str, record: dict[str, Any]) -> None: ...
+    def put(self, document_id: str, idempotency_key: str, record: dict[str, Any]) -> None: ...
 
     def next_execution_version(self, document_id: str) -> int: ...
 

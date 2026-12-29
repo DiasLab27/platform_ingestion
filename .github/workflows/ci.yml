@@ -27,10 +27,17 @@ jobs:
           --health-retries 10
     env:
       AGENTIC_TEST_DATABASE_URL: postgresql+asyncpg://agentic:agentic@localhost:5432/agentic_test
+      AWS_ENDPOINT_URL: http://localhost:8333
+      AWS_ACCESS_KEY_ID: agentic
+      AWS_SECRET_ACCESS_KEY: agentic-local
+      AWS_DEFAULT_REGION: us-east-1
+      PDF_INGEST_TEST_S3_ROOT: s3://documents/tests
+      PDF_INGEST_TEST_CLAMD_PORT: "3310"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --extra dev --extra inngest
+      - run: docker compose up --detach --wait --quiet-pull storage clamav
+      - run: uv sync --locked --extra dev --extra inngest --extra cloud
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync pytest
 

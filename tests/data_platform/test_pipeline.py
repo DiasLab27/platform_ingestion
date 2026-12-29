@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from agentic_layer.persistence.database import Database
-from data_platform import cli
+from data_platform import cli, inngest_send
 from data_platform.pipeline import PipelineOptions, run_platform
 from tests.agentic_layer.conftest import TEST_DATABASE_URL
 
@@ -36,10 +36,10 @@ async def test_skip_ingest_reaches_a_final_status(
 
     exit_code = await run_platform(
         PipelineOptions(
-            pdf=cli.DEFAULT_PDF,
+            pdf=str(cli.DEFAULT_PDF),
             document_id=document_id,
             tenant="test",
-            output_dir=tmp_path,
+            output_dir=str(tmp_path),
             config=None,
             force_reprocess=False,
             skip_ingest=True,
@@ -54,3 +54,18 @@ async def test_skip_ingest_reaches_a_final_status(
 
     assert exit_code == 0
     assert "status        : APPROVED" in capsys.readouterr().out
+
+
+def test_inngest_send_defaults_to_the_latest_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(inngest_send, "DEFAULT_OUTPUT", tmp_path)
+    (tmp_path / "canonical").mkdir()
+    for version in (1, 2, 10):
+        shutil.copy(
+            EXAMPLES / "sample_canonical.json",
+            tmp_path / "canonical" / f"sample-report.v{version}.canonical.json",
+        )
+
+    assert inngest_send.main(["--print-only"]) == 0
+    assert "sample-report.v10.canonical.json" in capsys.readouterr().out

@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from pathlib import Path
 
 from agentic_layer.config import Settings, get_settings
 from agentic_layer.events.publisher import (
@@ -104,7 +103,9 @@ async def build_container(
         settings=resolved,
         llm=llm,
         toolbox=toolbox
-        or Toolbox.build(document_root=Path(resolved.document_root)),
+        or Toolbox.build(
+            document_root=resolved.document_root, storage_options=resolved.storage_options
+        ),
     )
 
     async with checkpointer_context(resolved) as checkpointer:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pdf_ingestion.adapters.storage.local import LocalTableCsvStore
+from pdf_ingestion.adapters.storage import ArtifactRoot, FsspecTableCsvStore
 from pdf_ingestion.application.services.table_csv_exporter import TableCsvExporter
 from pdf_ingestion.domain.enums.engines import BlockType, ExtractionMethod
 from pdf_ingestion.domain.models.canonical import (
@@ -65,7 +65,7 @@ def test_table_csv_exporter_parses_pipe_table():
 
 def test_local_table_csv_store_writes_csv_and_metadata(tmp_path: Path):
     export = TableCsvExporter().export(_canonical_with_table())
-    store = LocalTableCsvStore(tmp_path / "tables")
+    store = FsspecTableCsvStore(ArtifactRoot(tmp_path))
     saved = store.save(export)
     assert saved.tables_location is not None
     assert saved.metadata_location is not None
