@@ -71,6 +71,9 @@ One [Dockerfile](Dockerfile) builds two images, both running as a non-root user:
 | `api` | Review and search APIs, Inngest endpoint, `platform-initdb` |
 | `pipeline` | PDF parsers, `platform-run`, Dagster. About 11 GB, because it includes PyTorch with CUDA and the parser models, so it needs no downloads at runtime |
 
+The images default to `AGENTIC_ENVIRONMENT=production`, so they refuse to start until they are
+[configured for it](#production-mode); Compose sets `local`.
+
 Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
 `.env`. It is a **local** stack with fixed credentials and an unsigned Inngest dev server. To
 deploy the images, use a managed PostgreSQL and bucket, inject secrets from your platform, and
@@ -139,6 +142,36 @@ Add the printed entry to `AGENTIC_REVIEW_API_KEYS` (format in [.env.example](.en
 restart the API, and call it with `Authorization: Bearer <key>`. Remove the entry to revoke
 the key. Serve the API over HTTPS outside local development.
 
+Keys expire after 90 days, or after `--expires-in-days`. The API logs a warning at startup when a
+key expires within 14 days. Entries without `expires_at` never expire and are refused in production.
+
+Each reviewer may send `AGENTIC_REVIEW_API_REQUESTS_PER_MINUTE` requests (default 120), then gets
+`429` with `Retry-After`. Each API process counts separately. Requests without a valid key are
+refused before any database work and are not counted: limit those per address at your proxy.
+
+## Production mode
+
+With `AGENTIC_ENVIRONMENT=production`, the API lists every unsafe setting and refuses to start:
+
+| Setting | Requirement |
+|---|---|
+| `AGENTIC_DATABASE_URL`, `AGENTIC_CHECKPOINT_DATABASE_URL` | Both set; passwords of 12+ characters that differ from the user name |
+| `AGENTIC_INNGEST_DEV` | `false`, and `INNGEST_DEV` unset, so unsigned requests are refused |
+| `AGENTIC_INNGEST_BASE_URL` | `https://` event endpoint, `https://inn.gs` for Inngest Cloud |
+| `AGENTIC_INNGEST_EVENT_KEY`, `AGENTIC_INNGEST_SIGNING_KEY` | Set |
+| `AGENTIC_LLM_PROVIDER` | Not `stub`; `openai` also needs `OPENAI_API_KEY` |
+| `AGENTIC_DOCUMENT_ROOT` | Absolute path or storage URI |
+| `AGENTIC_REVIEW_API_KEYS` | At least one entry, all with `expires_at` |
+
+It also turns off `/docs` and the OpenAPI schema, and `/health` returns only the status. Dagster
+runs check the application database, Inngest URL and event key, and require
+`PDF_INGEST_MALWARE_SCANNER=clamd`. `platform-run` and `agentic-demo` refuse to run, because they
+simulate the reviewer's decision. `pdf-ingest` has no such check.
+
+Inngest must sign its requests, including registration: register the app from the Inngest
+dashboard, not with an unsigned `curl -X PUT`. For a self-hosted Inngest server, also set
+`INNGEST_API_BASE_URL` to its address.
+
 ## Search
 
 Once a document is approved, its text is split into passages and indexed in PostgreSQL with
@@ -201,10 +234,10 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 
 | Area | Today | Needed |
 |---|---|---|
-| Review API | Static bearer keys, one reviewer and tenant each; no expiry or rate limiting | TLS, rate limiting, single sign-on if required |
-| Inngest endpoint | Development mode, unsigned | `AGENTIC_INNGEST_DEV=false` with event and signing keys |
+| Review API | Bearer keys with expiry, one reviewer and tenant each; per-process rate limit | TLS, per-address limits at the proxy, single sign-on if required |
+| Inngest endpoint | Signed requests enforced in [production mode](#production-mode) | An Inngest Cloud account or self-hosted server |
 | Downstream consumers | Search index in PostgreSQL; catalog, Delta and notification handlers only write to memory | Real integrations |
-| Malware scan | ClamAV adapter, off by default | `malware_scanner: clamd` and a managed ClamAV service |
+| Malware scan | ClamAV adapter, off by default, required for Dagster in production mode | A managed ClamAV service |
 | Document storage | Local disk or S3; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
 | Knowledge tools | In-memory taxonomy and master data | Real sources |
 | Deployment | Container images and a local Compose stack | Image registry, secrets management, TLS, infrastructure as code |

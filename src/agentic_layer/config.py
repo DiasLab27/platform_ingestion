@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,8 @@ class ReviewApiKey(BaseModel):
     reviewer_id: str = Field(min_length=1, max_length=128)
     tenant_id: str = Field(min_length=1)
     key_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Required in production; without it the key never expires.
+    expires_at: AwareDatetime | None = None
 
 
 class Settings(BaseSettings):
@@ -42,7 +44,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    environment: str = "local"
+    # "production" refuses to start with development settings (see production.py).
+    environment: Literal["local", "test", "production"] = "local"
 
     # Persistence — local PostgreSQL, no container required
     database_url: str = "postgresql+asyncpg://agentic:agentic@localhost:5432/agentic"
@@ -69,6 +72,8 @@ class Settings(BaseSettings):
 
     # Review API credentials (JSON list). Empty means every request is refused.
     review_api_keys: list[ReviewApiKey] = Field(default_factory=list)
+    # Per reviewer and per API process.
+    review_api_requests_per_minute: int = Field(default=120, ge=1)
 
     # Observability
     otel_enabled: bool = False

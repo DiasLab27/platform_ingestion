@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from agentic_layer.persistence.migrate import SchemaError
+from agentic_layer.production import refuse_demo_in_production
 from agentic_layer.schemas.review import ReviewDecision
 from data_platform.pipeline import PipelineOptions, run_platform
 from pdf_ingestion.adapters.storage.artifact_root import resolve_location
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
+    refuse_demo_in_production("platform-run")
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,

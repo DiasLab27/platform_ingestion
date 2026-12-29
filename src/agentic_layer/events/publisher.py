@@ -41,6 +41,10 @@ class InMemoryEventPublisher:
         return [event for _, event in self.events if event.name == name]
 
 
+class EventDeliveryError(RuntimeError):
+    """Inngest did not accept an event. Never includes the URL, which holds the event key."""
+
+
 class InngestEventPublisher:
     """Posts to the Inngest event API (dev server or cloud)."""
 
@@ -56,6 +60,9 @@ class InngestEventPublisher:
         self._event_key = event_key or "dev"
         self._timeout = timeout
         self._client = client
+        if event_key:
+            # httpx logs every URL at INFO, and the Inngest event key is part of the URL.
+            logging.getLogger("httpx").setLevel(logging.WARNING)
 
     async def publish(self, event: EventBase, *, event_id: str) -> None:
         payload = {
@@ -65,13 +72,20 @@ class InngestEventPublisher:
             "ts": int(event.occurred_at.timestamp() * 1000),
         }
         url = f"{self._base_url}/e/{self._event_key}"
-        if self._client is not None:
-            response = await self._client.post(url, json=payload, timeout=self._timeout)
-            response.raise_for_status()
-            return
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(url, json=payload)
-            response.raise_for_status()
+        try:
+            if self._client is not None:
+                response = await self._client.post(url, json=payload, timeout=self._timeout)
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    response = await client.post(url, json=payload)
+        except httpx.HTTPError as exc:
+            raise EventDeliveryError(
+                f"Could not send {event.name} to Inngest: {type(exc).__name__}"
+            ) from None
+        if not response.is_success:
+            raise EventDeliveryError(
+                f"Inngest refused {event.name}: HTTP {response.status_code}"
+            )
 
 
 class EmittedEventStore(Protocol):
@@ -121,6 +135,7 @@ class IdempotentEventPublisher:
 
 __all__ = [
     "EmittedEventStore",
+    "EventDeliveryError",
     "EventPublisher",
     "IdempotentEventPublisher",
     "InMemoryEmittedEventStore",
