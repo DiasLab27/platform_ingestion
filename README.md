@@ -44,7 +44,7 @@ uv run platform-run --pdf path/to/file.pdf --document-id my-document
 | Command | Purpose |
 |---|---|
 | `platform-run` | Full pipeline, PDF to PostgreSQL |
-| `platform-initdb` | Create the database tables |
+| `platform-initdb` | Create or upgrade the database schema |
 | `pdf-ingest` | Ingestion only |
 | `agentic-demo` | Intelligence layer only, on the sample canonical document |
 | `agentic-eval` | Score the labelled evaluation dataset |
@@ -86,6 +86,24 @@ Add the printed entry to `AGENTIC_REVIEW_API_KEYS` (format in [.env.example](.en
 restart the API, and call it with `Authorization: Bearer <key>`. Remove the entry to revoke
 the key. Serve the API over HTTPS outside local development.
 
+## Database migrations
+
+`platform-initdb` applies pending [Alembic](https://alembic.sqlalchemy.org) migrations. Run it
+on install and **before starting each new release**; services refuse to start on any other
+schema version. Back up production databases first. A database created before migrations
+existed is adopted with its data if its tables match, and left unchanged otherwise.
+
+After changing `persistence/models.py`, generate a migration against an up-to-date
+development database, then review the file:
+
+```bash
+uv run platform-initdb
+uv run alembic revision --autogenerate --rev-id 0002 -m "describe the change"
+```
+
+A test fails if the models and migrations disagree. LangGraph manages its own `checkpoint*`
+tables.
+
 ## Development
 
 ```bash
@@ -106,7 +124,6 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Inngest endpoint | Development mode, unsigned | `AGENTIC_INNGEST_DEV=false` with event and signing keys |
 | Downstream consumers | Vector index, catalog, Delta and notification handlers only write to memory | Real integrations |
 | Malware scan | No-op by default | ClamAV or equivalent adapter |
-| Database schema | `create_all` at startup | Versioned migrations (Alembic) |
 | Artifact storage | Local filesystem | Object storage adapters |
 | Knowledge tools | In-memory taxonomy, master data and search index | Real sources |
 | Deployment | None | Container image, secrets management, infrastructure as code |

@@ -69,7 +69,6 @@ async def build_container(
     llm: LLMClient | None = None,
     toolbox: Toolbox | None = None,
     transport: EventPublisher | None = None,
-    create_tables: bool = True,
 ) -> AsyncIterator[Container]:
     """Build every dependency and tear it down cleanly."""
     resolved = settings or get_settings()
@@ -80,8 +79,11 @@ async def build_container(
     )
 
     database = Database(resolved.database_url)
-    if create_tables:
-        await database.create_all()
+    try:
+        await database.verify_schema()
+    except BaseException:
+        await database.dispose()
+        raise
 
     runs = ProcessingRunRepository(database)
     results = AgentResultRepository(database)

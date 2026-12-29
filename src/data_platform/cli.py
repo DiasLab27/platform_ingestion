@@ -8,6 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
+from agentic_layer.persistence.migrate import SchemaError
 from agentic_layer.schemas.review import ReviewDecision
 from data_platform.pipeline import PipelineOptions, run_platform
 
@@ -91,7 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         reviewer_id=args.reviewer_id,
         human_edits=args.human_edits,
     )
-    return asyncio.run(run_platform(options))
+    try:
+        return asyncio.run(run_platform(options))
+    except SchemaError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":
