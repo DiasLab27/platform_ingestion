@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -12,7 +14,9 @@ from agentic_layer.config import ReviewApiKey
 from agentic_layer.events.publisher import InMemoryEventPublisher
 from agentic_layer.events.schemas import DocumentCanonicalizedEvent
 from agentic_layer.graph.runner import AgenticGraphRunner
+from agentic_layer.rate_limit import RateLimiter
 from agentic_layer.schemas.review import ReviewDecision
+from agentic_layer.scripts import create_review_key
 from agentic_layer.workflow.container import Container
 
 
@@ -199,3 +203,43 @@ async def test_conflicting_second_decision_is_rejected(
     retry = await client.post(url, json={"decision": "REJECTED"})
     assert retry.status_code == 200
     assert retry.json()["event_emitted"] is True
+
+
+async def test_keys_stop_working_when_they_expire(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    entry = container.settings.review_api_keys[0]
+    entry.expires_at = datetime.now(UTC) + timedelta(minutes=1)
+    assert (await client.get("/api/reviews")).status_code == 200
+
+    entry.expires_at = datetime.now(UTC)
+    expired = await client.get("/api/reviews")
+    assert expired.status_code == 401
+    assert expired.json()["detail"] == "This API key has expired"
+
+
+async def test_requests_over_the_limit_are_refused_per_reviewer(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    container.rate_limiter = RateLimiter(2, clock=lambda: 0.0)
+    invalid = [await client.get("/api/reviews", headers=_auth("wrong")) for _ in range(3)]
+    assert {response.status_code for response in invalid} == {401}
+
+    responses = [await client.get("/api/reviews") for _ in range(3)]
+    assert [response.status_code for response in responses] == [200, 200, 429]
+    assert responses[-1].headers["Retry-After"] == "30"
+    assert (await client.get("/api/reviews", headers=_auth("key-two"))).status_code == 200
+
+
+def test_created_keys_expire(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["agentic-create-key", "--reviewer-id", "jane", "--tenant-id", "acme"]
+    monkeypatch.setattr("sys.argv", argv)
+    create_review_key.main()
+    output = capsys.readouterr().out
+    entry = ReviewApiKey.model_validate_json(output[output.index("{") :])
+    key = next(word for word in output.split() if word.startswith("rvw_"))
+    assert entry.key_sha256 == hash_key(key)
+    assert entry.expires_at is not None
+    assert timedelta(days=89) < entry.expires_at - datetime.now(UTC) <= timedelta(days=90)
