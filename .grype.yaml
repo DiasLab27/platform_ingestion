@@ -1,0 +1,7 @@
+# Exceptions to the vulnerability scan in CI. Keep each one narrow, with its reason.
+ignore:
+  # OpenCV bundles FFmpeg for video, which nothing here reads, and its latest release
+  # (5.1.0.95) still has an affected version. Remove once OpenCV ships FFmpeg 9.1.
+  - package:
+      name: ffmpeg
+      location: "**/opencv_python_headless.libs/**"

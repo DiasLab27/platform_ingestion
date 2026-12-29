@@ -263,7 +263,9 @@ class TableStructureEnricher:
     @staticmethod
     def _import_fitz():
         try:
-            import fitz  # type: ignore
+            import pymupdf as fitz
         except ImportError as exc:
             raise RuntimeError("PyMuPDF is required for table enrichment") from exc
+        # Otherwise find_tables() prints an advert into the command's JSON output.
+        fitz.no_recommend_layout()
         return fitz

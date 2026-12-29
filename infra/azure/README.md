@@ -15,8 +15,8 @@ a real subscription yet**: try them in a separate resource group first.
 - The API signs in to PostgreSQL as its administrator, because creating a smaller role needs
   access to the private network.
 
-**PDF ingestion is not included.** The pipeline image is about 11 GB, and the Consumption plan
-accepts at most 8 GB. Until it is smaller, ingest from your own machine (step 6).
+**PDF ingestion is not included yet.** The published pipeline image fits the Consumption plan, but
+these files do not run it. Until they do, ingest from your own machine (step 6).
 
 ## Before you start
 
