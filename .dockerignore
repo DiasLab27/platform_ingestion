@@ -1,0 +1,12 @@
+# Allowlist: nothing enters the build context unless named here, so .env files,
+# real documents and pipeline outputs can never end up in an image.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!config
+!examples/sample_report.pdf
+!examples/sample_canonical.json
+**/__pycache__
+**/*.pyc
