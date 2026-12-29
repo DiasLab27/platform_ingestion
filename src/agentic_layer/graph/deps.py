@@ -7,7 +7,6 @@ a stub model and an in-memory toolbox.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from agentic_layer.config import Settings, get_settings
 from agentic_layer.graph.state import DocumentState
@@ -50,7 +49,8 @@ class GraphDeps:
             llm=llm if llm is not None else _default_llm(resolved),
             toolbox=toolbox
             or Toolbox.build(
-                document_root=Path(resolved.document_root),
+                document_root=resolved.document_root,
+                storage_options=resolved.storage_options,
                 document_store=document_store,
             ),
             policy=ReviewPolicy(resolved.thresholds),

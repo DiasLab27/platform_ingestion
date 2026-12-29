@@ -1,1 +1,1 @@
-"""Idempotency adapters (in-memory implementation lives in storage.local)."""
+"""Idempotency adapters (implementations live in adapters.storage)."""

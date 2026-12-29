@@ -95,12 +95,12 @@ of layout. What happens under the hood:
 1. The file is **streamed** to a temp path (not fully loaded into RAM).
 2. **SHA-256** is computed while streaming.
 3. Magic bytes must start with `%PDF-`.
-4. A malware scanner runs (noop in the default local setup).
+4. ClamAV scans the file if `malware_scanner` is `clamd` (off by default, for local use).
 5. A lightweight inspection decides text vs image-only.
 6. Docling is tried first (reading-order items, tables, pictures); PyMuPDF is the fallback.
 7. Figures and charts are **cropped** from page bounding boxes into `output/assets/`.
 8. Only weak or scanned pages go through OCR.
-9. Results are written under `./output`.
+9. Results are written under `--output-dir`: a directory or an `s3://bucket/prefix` URI.
 
 The real summary printed for this document:
 

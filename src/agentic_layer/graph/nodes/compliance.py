@@ -37,7 +37,7 @@ async def compliance(state: DocumentState, deps: GraphDeps) -> dict:
         candidates: list[ComplianceFinding] = list(scan.findings)
 
         # Scan beyond the excerpt: compliance must not be limited to page one.
-        view = deps.toolbox.document_store.load(state["canonical_uri"])
+        view = await deps.toolbox.document_store.aload(state["canonical_uri"])
         for page in view.pages[:SCAN_PAGE_LIMIT]:
             text = view.page_text(page.page_number)
             if not text:

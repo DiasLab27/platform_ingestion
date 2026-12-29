@@ -28,6 +28,13 @@ class PdfIngestionRequest(StrictModel):
     orchestration_run_id: str | None = None
     requested_at: datetime = Field(default_factory=utc_now)
 
+    @field_validator("document_id")
+    @classmethod
+    def _safe_in_storage_keys(cls, value: str) -> str:
+        if value in {".", ".."} or "/" in value or "\\" in value:
+            raise ValueError("document_id names stored files, so it cannot be a path")
+        return value
+
     @field_validator("ocr_pages")
     @classmethod
     def _positive_pages(cls, value: list[int]) -> list[int]:
