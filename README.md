@@ -1,0 +1,104 @@
+# Agentic Document Platform
+
+Turns a PDF into an approved, queryable intelligence record in PostgreSQL.
+
+![Target architecture](docs/adr/0001-architecture.png)
+
+The diagram shows the *target* architecture. See [Production status](#production-status)
+for what is implemented today.
+
+| Package | Role |
+|---|---|
+| [`pdf_ingestion`](src/pdf_ingestion) | Deterministic: PDF → `CanonicalDocument` JSON, Markdown, table CSVs, cropped images. Never calls an LLM. |
+| [`agentic_layer`](src/agentic_layer) | Reads the canonical JSON: classification, metadata, quality, PII scan, enrichment, review policy, persistence. |
+| [`data_platform`](src/data_platform) | Runs both as one pipeline (CLI and Dagster). |
+
+Two rules hold throughout: the same PDF always goes through the same non-AI parsing, and
+**the model proposes while deterministic policy decides** what is approved.
+
+## Quick start
+
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and PostgreSQL. No API key is
+needed: the default model provider is an offline stub.
+
+```bash
+uv sync --extra parsers --extra ocr --extra inngest --extra dev
+cp .env.example .env
+
+./scripts/pg.sh start        # user-owned PostgreSQL on port 5433, no sudo
+uv run platform-initdb
+uv run platform-run          # processes examples/sample_report.pdf
+```
+
+`pg.sh` expects PostgreSQL 17 binaries; set `PGBIN` for another location, or point the URLs
+in `.env` at an existing server. The first run also downloads the Docling models.
+
+Process your own document:
+
+```bash
+uv run platform-run --pdf path/to/file.pdf --document-id my-document
+```
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `platform-run` | Full pipeline, PDF to PostgreSQL |
+| `platform-initdb` | Create the database tables |
+| `pdf-ingest` | Ingestion only |
+| `agentic-demo` | Intelligence layer only, on the sample canonical document |
+| `agentic-eval` | Score the labelled evaluation dataset |
+| `platform-inngest-send` | Send an ingested document to Inngest |
+
+Services: `uv run uvicorn agentic_layer.api.server:app --port 8000` (review API and Inngest
+endpoint) and `uv run dagster dev -m data_platform.dagster_defs` (needs `--extra dagster`).
+
+## Layout
+
+```text
+src/            pdf_ingestion, agentic_layer, data_platform
+tests/          one folder per package
+config/         ingestion settings (YAML)
+examples/       synthetic PDF, sample canonical JSON, Python usage
+scripts/pg.sh   local PostgreSQL helper
+docs/           architecture, guides and decision records
+```
+
+## Configuration
+
+- Intelligence layer: `AGENTIC_*` variables, documented in [.env.example](.env.example)
+- Ingestion: [config/ingestion.yaml](config/ingestion.yaml), or `PDF_INGEST_*` variables for
+  entry points that do not load the YAML file
+
+Never commit `.env` or real documents. `.gitignore` blocks both, except the synthetic sample.
+
+## Development
+
+```bash
+uv run ruff check .
+uv run pytest
+```
+
+Tests need PostgreSQL and **truncate every table** in the database named by
+`AGENTIC_TEST_DATABASE_URL`. Use a throwaway database.
+
+## Production status
+
+The pipeline runs end to end locally. These gaps must be closed before a production deployment:
+
+| Area | Today | Needed |
+|---|---|---|
+| Review API | No authentication; `reviewer_id` is taken from the request | Authentication, authorisation, tenant isolation |
+| Downstream consumers | Vector index, catalog, Delta and notification handlers only write to memory | Real integrations |
+| Malware scan | No-op by default | ClamAV or equivalent adapter |
+| Database schema | `create_all` at startup | Versioned migrations (Alembic) |
+| Artifact storage | Local filesystem | Object storage adapters |
+| Knowledge tools | In-memory taxonomy, master data and search index | Real sources |
+| Deployment | None | Container image, secrets management, infrastructure as code |
+
+## Documentation
+
+- [Ingestion architecture](docs/architecture.md)
+- [Intelligence layer reference](docs/agentic-layer.md)
+- [End-to-end walkthrough](docs/guides/end-to-end.md)
+- [ADR 0001: ingestion and intelligence architecture](docs/adr/0001-ingestion-and-intelligence-architecture.md)

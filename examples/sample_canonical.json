@@ -1,0 +1,107 @@
+{
+  "document_id": "sample-invoice-0001",
+  "source_checksum_sha256": "9f2c1e6b4a7d3f508c1b2e9a6d4f7c3b8e5a1d0c9b7f6e4a2d8c5b3a1f0e9d7c",
+  "contract_version": "1.0.0",
+  "parser_policy_version": "1.0.0",
+  "processing_run_id": "ingest-run-0001",
+  "correlation_id": "corr-0001",
+  "created_at": "2026-01-15T10:00:00Z",
+  "primary_parser": "docling",
+  "ocr_page_numbers": [],
+  "execution_version": 1,
+  "metadata": {
+    "title": "Invoice INV-2026-0042",
+    "author": "Contoso Ltd",
+    "language": "en",
+    "page_count": 2,
+    "source_uri": "file:///data/inbox/invoice-inv-2026-0042.pdf",
+    "media_type": "application/pdf"
+  },
+  "pages": [
+    {
+      "page_number": 1,
+      "char_count": 620,
+      "has_usable_text": true,
+      "is_image_only": false,
+      "is_likely_scanned": false,
+      "ocr_applied": false,
+      "failed": false
+    },
+    {
+      "page_number": 2,
+      "char_count": 340,
+      "has_usable_text": true,
+      "is_image_only": false,
+      "is_likely_scanned": false,
+      "ocr_applied": false,
+      "failed": false
+    }
+  ],
+  "blocks": [
+    {
+      "block_id": "b-001",
+      "page_number": 1,
+      "sequence": 0,
+      "block_type": "heading",
+      "text": "Invoice INV-2026-0042"
+    },
+    {
+      "block_id": "b-002",
+      "page_number": 1,
+      "sequence": 1,
+      "block_type": "paragraph",
+      "text": "Bill to: Fabrikam Inc, 44 Logistics Way, Hamburg. Purchase order PO-99120. Invoice date 2026-01-12. Amount due EUR 148,900.00 including VAT. Payment terms net 30 days."
+    },
+    {
+      "block_id": "b-003",
+      "page_number": 1,
+      "sequence": 2,
+      "block_type": "paragraph",
+      "text": "Supplier: Contoso Ltd. Accounts contact: billing@contoso.example.com, phone 415-555-0182. Remit payment to IBAN DE89370400440532013000."
+    },
+    {
+      "block_id": "b-004",
+      "page_number": 1,
+      "sequence": 3,
+      "block_type": "table",
+      "text": "| Item | Quantity | Unit price | Total |\n| --- | --- | --- | --- |\n| Conveyor belt CB-12 | 40 | 2400.00 | 96000.00 |\n| Installation service | 1 | 52900.00 | 52900.00 |"
+    },
+    {
+      "block_id": "b-005",
+      "page_number": 2,
+      "sequence": 0,
+      "block_type": "heading",
+      "text": "Terms and conditions"
+    },
+    {
+      "block_id": "b-006",
+      "page_number": 2,
+      "sequence": 1,
+      "block_type": "paragraph",
+      "text": "This invoice is governed by the master supply agreement between the parties. Late payment interest applies after the term expires. Deliveries are made to the Hamburg facility."
+    }
+  ],
+  "visual_assets": [],
+  "quality_report": {
+    "outcome": "pass",
+    "summary": "All deterministic checks passed",
+    "checks": [
+      {
+        "rule_id": "min_text_density",
+        "severity": "warning",
+        "measured_value": 480,
+        "threshold": 100,
+        "passed": true,
+        "diagnostic_message": "Sufficient text density"
+      },
+      {
+        "rule_id": "no_failed_pages",
+        "severity": "error",
+        "measured_value": 0,
+        "threshold": 0,
+        "passed": true,
+        "diagnostic_message": "No failed pages"
+      }
+    ]
+  }
+}
