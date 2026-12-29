@@ -82,6 +82,7 @@ all = [
 
 [project.scripts]
 platform-run = "data_platform.cli:main"
+platform-ingest = "data_platform.ingest:main"
 platform-initdb = "agentic_layer.scripts.init_db:main"
 platform-inngest-send = "data_platform.inngest_send:main"
 pdf-ingest = "pdf_ingestion.cli:main"

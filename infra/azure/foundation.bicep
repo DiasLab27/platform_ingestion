@@ -137,7 +137,7 @@ resource storage 'Microsoft.Storage/storageAccounts@2024-01-01' = {
   }
 }
 
-// --- Identity of the API, and what it may do -----------------------------------------
+// --- Identities of the API and the ingestion job, and what they may do ----------------
 
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: '${name}-api'
@@ -150,6 +150,21 @@ resource apiReadsAndWritesDocuments 'Microsoft.Authorization/roleAssignments@202
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.blobContributor)
     principalId: identity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource ingestIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${name}-ingest'
+  location: location
+}
+
+resource ingestReadsAndWritesDocuments 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: storage::blobs::documents
+  name: guid(storage.id, ingestIdentity.id, roles.blobContributor)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.blobContributor)
+    principalId: ingestIdentity.properties.principalId
     principalType: 'ServicePrincipal'
   }
 }
