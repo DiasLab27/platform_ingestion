@@ -58,7 +58,7 @@ def agentic_handoff(
     database = Database(settings.database_url)
 
     async def _run() -> dict[str, str]:
-        await database.create_all()
+        await database.verify_schema()
         emitter = _emitter(database)
         try:
             event = await emitter.emit_from_dict(

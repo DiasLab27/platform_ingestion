@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from agentic_layer.persistence.database import Database
 from data_platform import cli
 from data_platform.pipeline import PipelineOptions, run_platform
 from tests.agentic_layer.conftest import TEST_DATABASE_URL
@@ -23,6 +24,9 @@ def test_cli_defaults_point_at_versioned_files() -> None:
 async def test_skip_ingest_reaches_a_final_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    database = Database(TEST_DATABASE_URL)
+    await database.upgrade()
+    await database.dispose()
     monkeypatch.setenv("AGENTIC_CHECKPOINT_DATABASE_URL", "")
     canonical = EXAMPLES / "sample_canonical.json"
     document_id = json.loads(canonical.read_text(encoding="utf-8"))["document_id"]
