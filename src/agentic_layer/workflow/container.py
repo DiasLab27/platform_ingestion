@@ -31,6 +31,7 @@ from agentic_layer.persistence.repositories import (
     ReviewTaskRepository,
 )
 from agentic_layer.policy.review_policy import ReviewPolicy
+from agentic_layer.rate_limit import RateLimiter
 from agentic_layer.search import PgVectorIndex, build_embedder
 from agentic_layer.tools import Toolbox
 from agentic_layer.workflow.downstream import (
@@ -61,6 +62,7 @@ class Container:
     catalog_sync: OpenMetadataSynchronizer
     delta_writer: DeltaWriter
     notifier: Notifier
+    rate_limiter: RateLimiter
 
 
 @asynccontextmanager
@@ -148,6 +150,7 @@ async def build_container(
                 catalog_sync=OpenMetadataSynchronizer(approvals=approvals),
                 delta_writer=DeltaWriter(),
                 notifier=Notifier(),
+                rate_limiter=RateLimiter(resolved.review_api_requests_per_minute),
             )
         finally:
             flush_tracing()

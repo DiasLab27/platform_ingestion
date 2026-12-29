@@ -26,6 +26,7 @@ from agentic_layer.config import Settings
 from agentic_layer.dagster_handoff.emitter import build_canonicalized_event
 from agentic_layer.events.keys import make_run_id
 from agentic_layer.events.names import EventName
+from agentic_layer.production import UnsafeSettingsError, handoff_problems, require_safe
 from agentic_layer.tools.document_store import read_canonical
 from pdf_ingestion.adapters.storage import ArtifactRoot, FsspecCanonicalDocumentStore
 from pdf_ingestion.adapters.storage.artifact_root import (
@@ -108,6 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = Settings()
+    if args.inngest_url:
+        settings.inngest_base_url = args.inngest_url
+    if not args.print_only:
+        try:
+            require_safe(settings, handoff_problems(settings))
+        except UnsafeSettingsError as exc:
+            raise SystemExit(str(exc)) from exc
     location = resolve_location(args.canonical or _default_canonical())
     payload = build_inngest_payload(
         canonical=_load_canonical(location, settings),
@@ -115,9 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         tenant=args.tenant,
         fresh=args.fresh,
     )
-    base = (args.inngest_url or settings.inngest_base_url).rstrip("/")
-    event_key = settings.inngest_event_key or "dev"
-    url = f"{base}/e/{event_key}"
+    base = settings.inngest_base_url.rstrip("/")
 
     print("Event name :", payload["name"])
     print("document_id:", payload["data"]["document_id"])
@@ -129,18 +135,22 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"name": payload["name"], "data": payload["data"]}, indent=2))
         return 0
 
-    print(f"POST {url}")
+    print(f"Sending to {base}")
     try:
-        response = httpx.post(url, json=payload, timeout=15.0)
-        response.raise_for_status()
+        # The event key is part of the URL, so neither may be printed.
+        response = httpx.post(
+            f"{base}/e/{settings.inngest_event_key or 'dev'}", json=payload, timeout=15.0
+        )
     except httpx.HTTPError as exc:
         raise SystemExit(
-            f"Could not reach Inngest at {url}: {exc}\n"
+            f"Could not reach Inngest at {base}: {type(exc).__name__}\n"
             "Start it first:\n"
             "  uvicorn agentic_layer.api.server:app --port 8000\n"
             "  npx inngest-cli@latest dev -u http://localhost:8000/api/inngest\n"
             "Then open http://localhost:8288"
-        ) from exc
+        ) from None
+    if not response.is_success:
+        raise SystemExit(f"Inngest at {base} refused the event: HTTP {response.status_code}")
 
     print("Inngest accepted the event.")
     print("Open http://localhost:8288 → Runs → agentic-pipeline")

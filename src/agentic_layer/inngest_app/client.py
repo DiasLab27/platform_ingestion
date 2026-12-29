@@ -22,6 +22,8 @@ def build_inngest_client(settings: Settings | None = None) -> Any:
         is_production=not resolved.inngest_dev,
         event_key=resolved.inngest_event_key or None,
         signing_key=resolved.inngest_signing_key or None,
+        # Workflow steps must send events to the same place as InngestEventPublisher.
+        event_api_base_url=None if resolved.inngest_dev else resolved.inngest_base_url,
     )
 
 

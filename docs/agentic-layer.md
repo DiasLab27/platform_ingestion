@@ -518,6 +518,8 @@ Everything is environment driven with the `AGENTIC_` prefix (see `.env.example`)
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `AGENTIC_ENVIRONMENT` | `local` | `production` refuses to start with development settings (see the README) |
+| `AGENTIC_REVIEW_API_REQUESTS_PER_MINUTE` | `120` | limit per reviewer and API process |
 | `AGENTIC_DATABASE_URL` | `postgresql+asyncpg://agentic:agentic@localhost:5432/agentic` | application database |
 | `AGENTIC_CHECKPOINT_DATABASE_URL` | same database, `psycopg` driver | LangGraph checkpoints (empty = in-memory) |
 | `AGENTIC_TEST_DATABASE_URL` | `…/agentic_test` | database pytest truncates between tests |

@@ -23,6 +23,7 @@ from agentic_layer.config import Settings
 from agentic_layer.dagster_handoff.emitter import build_canonicalized_event
 from agentic_layer.events.publisher import InMemoryEventPublisher
 from agentic_layer.persistence.migrate import SchemaError
+from agentic_layer.production import refuse_demo_in_production
 from agentic_layer.schemas.review import ReviewDecision
 from agentic_layer.workflow.container import build_container
 from agentic_layer.workflow.steps import LocalStepRunner
@@ -197,6 +198,7 @@ def main() -> None:
     parser.add_argument("--reviewer-id", default="demo.reviewer")
     parser.add_argument("--human-edits", help="JSON object of reviewer edits")
     args = parser.parse_args()
+    refuse_demo_in_production("agentic-demo")
     try:
         raise SystemExit(asyncio.run(_run(args)))
     except SchemaError as exc:

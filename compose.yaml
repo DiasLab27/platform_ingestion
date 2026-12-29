@@ -5,6 +5,8 @@
 #   docker compose --profile pipeline run --rm pipeline   ingest the sample PDF
 
 x-environment: &environment
+  # The images default to production, which refuses these development settings.
+  AGENTIC_ENVIRONMENT: local
   AGENTIC_DATABASE_URL: postgresql+asyncpg://agentic:agentic@postgres:5432/agentic
   AGENTIC_CHECKPOINT_DATABASE_URL: postgresql://agentic:agentic@postgres:5432/agentic
   AGENTIC_INNGEST_BASE_URL: http://inngest:8288
