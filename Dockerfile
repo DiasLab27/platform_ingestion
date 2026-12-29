@@ -8,7 +8,8 @@ FROM python:3.12-slim-bookworm AS base
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    AGENTIC_DOCUMENT_ROOT=/data
+    AGENTIC_DOCUMENT_ROOT=/data \
+    AGENTIC_ENVIRONMENT=production
 RUN useradd --uid 10001 --create-home app && install -d -o app -g app /data
 WORKDIR /app
 

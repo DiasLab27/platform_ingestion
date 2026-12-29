@@ -71,8 +71,16 @@ def _as_metadata(payload):
 )
 def canonical_pdf_document(context):
     """Parse the PDF into CanonicalDocument + markdown + tables + assets."""
+    from agentic_layer.config import get_settings
+    from agentic_layer.production import handoff_problems, require_safe
+
     cfg = context.op_config
     settings = load_settings()
+    # Check the handoff too, before spending minutes on parsing.
+    problems = handoff_problems(get_settings())
+    if settings.malware_scanner == "none":
+        problems.append("PDF_INGEST_MALWARE_SCANNER is none: PDFs would not be scanned")
+    require_safe(get_settings(), problems)
     settings.output_dir = cfg["output_dir"]
     processor = build_processor(settings)
     result = processor.process(
@@ -119,6 +127,7 @@ def agentic_handoff(context, canonical_pdf_document):
     from agentic_layer.events.publisher import IdempotentEventPublisher, InngestEventPublisher
     from agentic_layer.persistence.database import Database
     from agentic_layer.persistence.repositories import EmittedEventRepository
+    from agentic_layer.production import handoff_problems, require_safe
     from agentic_layer.tools.document_store import read_canonical
 
     location = canonical_pdf_document.get(
@@ -127,6 +136,7 @@ def agentic_handoff(context, canonical_pdf_document):
     if not location:
         raise RuntimeError("Ingestion did not return a canonical document location.")
     settings = get_settings()
+    require_safe(settings, handoff_problems(settings))
     canonical = read_canonical(
         location, root=settings.document_root, storage_options=settings.storage_options
     )

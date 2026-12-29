@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -35,32 +36,48 @@ def generate_key() -> str:
     return f"rvw_{secrets.token_urlsafe(32)}"
 
 
-def find_reviewer(key: str, configured: list[ReviewApiKey]) -> Reviewer | None:
+def find_key(key: str, configured: list[ReviewApiKey]) -> ReviewApiKey | None:
     digest = hash_key(key)
     for entry in configured:
         if hmac.compare_digest(digest, entry.key_sha256):
-            return Reviewer(reviewer_id=entry.reviewer_id, tenant_id=entry.tenant_id)
+            return entry
     return None
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"}
+    )
 
 
 async def require_reviewer(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Reviewer:
-    """Resolve the caller. With no keys configured, every request is refused."""
+    """Resolve the caller and count the request against their limit.
+
+    With no keys configured, every request is refused.
+    """
     container = getattr(request.app.state, "container", None)
     if container is None:  # pragma: no cover - misconfiguration guard
         raise HTTPException(status_code=503, detail="Application container not ready")
-    reviewer = (
-        find_reviewer(credentials.credentials, container.settings.review_api_keys)
+    entry = (
+        find_key(credentials.credentials, container.settings.review_api_keys)
         if credentials
         else None
     )
-    if reviewer is None:
+    if entry is None:
+        raise _unauthorized("Missing or invalid API key")
+    if entry.expires_at is not None and entry.expires_at <= datetime.now(UTC):
+        raise _unauthorized("This API key has expired")
+
+    reviewer = Reviewer(reviewer_id=entry.reviewer_id, tenant_id=entry.tenant_id)
+    wait_seconds = container.rate_limiter.retry_after(reviewer)
+    if wait_seconds is not None:
         raise HTTPException(
-            status_code=401,
-            detail="Missing or invalid API key",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=429,
+            detail="Too many requests",
+            headers={"Retry-After": str(wait_seconds)},
         )
     return reviewer
 
@@ -70,7 +87,7 @@ CurrentReviewer = Annotated[Reviewer, Depends(require_reviewer)]
 __all__ = [
     "CurrentReviewer",
     "Reviewer",
-    "find_reviewer",
+    "find_key",
     "generate_key",
     "hash_key",
     "require_reviewer",

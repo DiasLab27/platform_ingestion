@@ -18,6 +18,7 @@ from agentic_layer.events.publisher import (
 )
 from agentic_layer.persistence.database import Database
 from agentic_layer.persistence.repositories import EmittedEventRepository
+from agentic_layer.production import handoff_problems, require_safe
 
 try:  # pragma: no cover - exercised only inside a Dagster process
     from dagster import AssetExecutionContext, MetadataValue, Output, asset
@@ -55,6 +56,7 @@ def agentic_handoff(
     plus `canonical_uri` (and optionally `text_uri`, `tenant_id`).
     """
     settings = get_settings()
+    require_safe(settings, handoff_problems(settings))
     database = Database(settings.database_url)
 
     async def _run() -> dict[str, str]:
