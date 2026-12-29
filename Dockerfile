@@ -1,6 +1,6 @@
 # Two images from one file:
 #   api       review API, Inngest endpoint and database migrations (small)
-#   pipeline  PDF ingestion, platform-run and Dagster (several GB: Docling, PyTorch)
+#   pipeline  PDF ingestion, platform-run and Dagster (3 GB: Docling, PyTorch without GPU support)
 
 FROM ghcr.io/astral-sh/uv:0.10.4 AS uv
 
@@ -30,16 +30,12 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project --extra cloud --extra parsers --extra dagster --extra llm
+    uv sync --locked --no-install-project --extra cloud --extra parsers-cpu --extra dagster --extra llm
 COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --extra cloud --extra parsers --extra dagster --extra llm
+    uv sync --locked --extra cloud --extra parsers-cpu --extra dagster --extra llm
 
 FROM base AS pipeline
-# Shared libraries that OpenCV loads at import time.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
-    && rm -rf /var/lib/apt/lists/*
 COPY --from=build-pipeline /app /app
 COPY config config
 COPY examples examples

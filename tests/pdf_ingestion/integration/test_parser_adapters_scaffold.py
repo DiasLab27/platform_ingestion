@@ -43,7 +43,7 @@ def _minimal_pdf(path: Path) -> Path:
 
 
 def test_pymupdf_parser_real(tmp_path: Path):
-    fitz = pytest.importorskip("fitz")
+    fitz = pytest.importorskip("pymupdf")
     from pdf_ingestion.adapters.parsers.pymupdf.parser import PyMuPdfParser
 
     pdf = _minimal_pdf(tmp_path / "real.pdf")

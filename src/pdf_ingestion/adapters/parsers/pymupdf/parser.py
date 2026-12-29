@@ -243,7 +243,7 @@ class PyMuPdfParser:
     @staticmethod
     def _import_fitz():
         try:
-            import fitz  # type: ignore
+            import pymupdf as fitz
         except ImportError as exc:
             raise ParserFailure(
                 "PyMuPDF (fitz) is not installed. Install with: pip install pymupdf"

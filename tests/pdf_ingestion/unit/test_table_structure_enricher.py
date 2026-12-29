@@ -13,7 +13,7 @@ from pdf_ingestion.domain.models.parsed import ParsedBlock, ParsedDocument, Pars
 
 
 def test_enricher_recovers_tables_from_ice_report():
-    pytest.importorskip("fitz")
+    pytest.importorskip("pymupdf")
     pdf = Path(__file__).resolve().parents[3] / "examples" / "iceAnnualReportFY2024.pdf"
     if not pdf.exists():
         pytest.skip("optional local fixture: examples/iceAnnualReportFY2024.pdf")
