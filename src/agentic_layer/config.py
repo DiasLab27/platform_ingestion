@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,16 @@ class Thresholds(BaseSettings):
     compliance_risk_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
     auto_approve_risk_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
     quality_reprocess_score: float = Field(default=0.35, ge=0.0, le=1.0)
+
+
+class ReviewApiKey(BaseModel):
+    """One reviewer credential; only the key's SHA-256 digest is configured."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reviewer_id: str = Field(min_length=1, max_length=128)
+    tenant_id: str = Field(min_length=1)
+    key_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class Settings(BaseSettings):
@@ -51,6 +61,9 @@ class Settings(BaseSettings):
     inngest_event_key: str = ""
     inngest_signing_key: str = ""
 
+    # Review API credentials (JSON list). Empty means every request is refused.
+    review_api_keys: list[ReviewApiKey] = Field(default_factory=list)
+
     # Observability
     otel_enabled: bool = False
     otel_endpoint: str = "http://localhost:6006/v1/traces"
@@ -81,4 +94,4 @@ def get_settings() -> Settings:
     return Settings()
 
 
-__all__ = ["Settings", "Thresholds", "get_settings"]
+__all__ = ["ReviewApiKey", "Settings", "Thresholds", "get_settings"]

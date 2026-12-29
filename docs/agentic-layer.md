@@ -301,13 +301,14 @@ Review is owned by Inngest, not by LangGraph: the graph always finishes first.
 
 ```bash
 # List what is waiting
-curl localhost:8000/api/reviews
+# Key from: agentic-create-key --reviewer-id jane.doe --tenant-id acme
+curl localhost:8000/api/reviews -H "Authorization: Bearer $REVIEW_API_KEY"
 
 # Submit a decision (this emits document.review.completed, which wakes the workflow)
 curl -X POST localhost:8000/api/reviews/<review_id>/decision \
+  -H "Authorization: Bearer $REVIEW_API_KEY" \
   -H 'content-type: application/json' \
   -d '{"decision": "APPROVED_WITH_EDITS",
-       "reviewer_id": "jane.doe",
        "human_edits": {"department": "Procurement"}}'
 ```
 

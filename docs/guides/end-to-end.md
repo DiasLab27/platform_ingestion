@@ -436,10 +436,12 @@ In production a reviewer never sets an environment variable. They call the API:
 ```bash
 uvicorn agentic_layer.api.server:app --port 8000    # in another terminal
 
-curl localhost:8000/api/reviews
+# Key from: agentic-create-key --reviewer-id jane.doe --tenant-id acme
+curl localhost:8000/api/reviews -H "Authorization: Bearer $REVIEW_API_KEY"
 curl -X POST localhost:8000/api/reviews/<review_id>/decision \
+  -H "Authorization: Bearer $REVIEW_API_KEY" \
   -H 'content-type: application/json' \
-  -d '{"decision": "APPROVED_WITH_EDITS", "reviewer_id": "jane.doe",
+  -d '{"decision": "APPROVED_WITH_EDITS",
        "human_edits": {"department": "Finance"}}'
 ```
 
