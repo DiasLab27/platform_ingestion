@@ -6,20 +6,37 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from agentic_layer.api.auth import hash_key
 from agentic_layer.api.review_api import router
+from agentic_layer.config import ReviewApiKey
 from agentic_layer.events.publisher import InMemoryEventPublisher
 from agentic_layer.events.schemas import DocumentCanonicalizedEvent
 from agentic_layer.graph.runner import AgenticGraphRunner
+from agentic_layer.schemas.review import ReviewDecision
 from agentic_layer.workflow.container import Container
 
 
+def _auth(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}"}
+
+
 @pytest.fixture
-async def client(container: Container):
+async def client(container: Container, event: DocumentCanonicalizedEvent):
+    container.settings.review_api_keys = [
+        ReviewApiKey(reviewer_id=reviewer, tenant_id=tenant, key_sha256=hash_key(key))
+        for reviewer, tenant, key in (
+            ("reviewer.one", event.tenant_id, "key-one"),
+            ("reviewer.two", event.tenant_id, "key-two"),
+            ("outsider", "another-tenant", "key-outsider"),
+        )
+    ]
     app = FastAPI()
     app.include_router(router)
     app.state.container = container
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers=_auth("key-one")
+    ) as http_client:
         yield http_client
 
 
@@ -63,7 +80,6 @@ async def test_submitting_a_decision_emits_the_completion_event(
         f"/api/reviews/{review_id}/decision",
         json={
             "decision": "APPROVED_WITH_EDITS",
-            "reviewer_id": "reviewer.one",
             "human_edits": {"department": "Procurement"},
             "notes": "corrected department",
         },
@@ -75,6 +91,7 @@ async def test_submitting_a_decision_emits_the_completion_event(
     stored = await container.reviews.get(review_id)
     assert stored is not None and stored.status == "COMPLETED"
     assert stored.human_edits == {"department": "Procurement"}
+    assert stored.reviewer_id == "reviewer.one", "identity comes from the key"
 
 
 async def test_decision_payload_is_validated(
@@ -83,7 +100,7 @@ async def test_decision_payload_is_validated(
     review_id = await _open_review(container, event)
     response = await client.post(
         f"/api/reviews/{review_id}/decision",
-        json={"decision": "MAYBE", "reviewer_id": "r"},
+        json={"decision": "MAYBE"},
     )
     assert response.status_code == 422
 
@@ -95,7 +112,7 @@ async def test_duplicate_decision_is_suppressed(
     event: DocumentCanonicalizedEvent,
 ) -> None:
     review_id = await _open_review(container, event)
-    payload = {"decision": "APPROVED", "reviewer_id": "reviewer.one"}
+    payload = {"decision": "APPROVED"}
 
     first = await client.post(f"/api/reviews/{review_id}/decision", json=payload)
     second = await client.post(f"/api/reviews/{review_id}/decision", json=payload)
@@ -103,3 +120,82 @@ async def test_duplicate_decision_is_suppressed(
     assert first.json()["event_emitted"] is True
     assert second.json()["event_emitted"] is False, "outbox suppresses the duplicate"
     assert transport.names().count("document.review.completed") == 1
+
+
+@pytest.mark.parametrize("header", [None, "Bearer wrong", "Bearer ", "Basic key-one"])
+async def test_every_route_rejects_bad_credentials(
+    client: httpx.AsyncClient, container: Container, event: DocumentCanonicalizedEvent, header
+) -> None:
+    review_id = await _open_review(container, event)
+    del client.headers["Authorization"]
+    headers = {"Authorization": header} if header else {}
+
+    responses = [
+        await client.get("/api/reviews", headers=headers),
+        await client.get(f"/api/reviews/{review_id}", headers=headers),
+        await client.post(
+            f"/api/reviews/{review_id}/decision", json={"decision": "APPROVED"}, headers=headers
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [401, 401, 401]
+    assert responses[0].headers["WWW-Authenticate"] == "Bearer"
+    stored = await container.reviews.get(review_id)
+    assert stored is not None and stored.status == "PENDING"
+
+
+async def test_no_configured_keys_refuses_everyone(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    container.settings.review_api_keys = []
+    assert (await client.get("/api/reviews")).status_code == 401
+
+
+async def test_other_tenants_reviews_are_invisible(
+    client: httpx.AsyncClient, container: Container, event: DocumentCanonicalizedEvent
+) -> None:
+    review_id = await _open_review(container, event)
+    outsider = _auth("key-outsider")
+
+    listing = await client.get(f"/api/reviews?tenant_id={event.tenant_id}", headers=outsider)
+    assert listing.json() == []
+    assert (await client.get(f"/api/reviews/{review_id}", headers=outsider)).status_code == 404
+    decision = await client.post(
+        f"/api/reviews/{review_id}/decision", json={"decision": "APPROVED"}, headers=outsider
+    )
+    assert decision.status_code == 404
+    stored = await container.reviews.get(review_id)
+    assert stored is not None and stored.status == "PENDING"
+
+
+async def test_reviewer_id_cannot_be_supplied(
+    client: httpx.AsyncClient, container: Container, event: DocumentCanonicalizedEvent
+) -> None:
+    review_id = await _open_review(container, event)
+    response = await client.post(
+        f"/api/reviews/{review_id}/decision",
+        json={"decision": "APPROVED", "reviewer_id": "someone.else"},
+    )
+    assert response.status_code == 422
+
+
+async def test_conflicting_second_decision_is_rejected(
+    client: httpx.AsyncClient,
+    container: Container,
+    transport: InMemoryEventPublisher,
+    event: DocumentCanonicalizedEvent,
+) -> None:
+    review_id = await _open_review(container, event)
+    # Decision stored, but its event was never sent (for example, Inngest was down).
+    await container.reviews.complete(
+        review_id=review_id, decision=ReviewDecision.REJECTED, reviewer_id="reviewer.one"
+    )
+    url = f"/api/reviews/{review_id}/decision"
+
+    conflict = await client.post(url, json={"decision": "APPROVED"}, headers=_auth("key-two"))
+    assert conflict.status_code == 409
+    assert "document.review.completed" not in transport.names()
+
+    retry = await client.post(url, json={"decision": "REJECTED"})
+    assert retry.status_code == 200
+    assert retry.json()["event_emitted"] is True

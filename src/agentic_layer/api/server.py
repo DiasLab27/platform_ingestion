@@ -30,6 +30,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         container: Container = await stack.enter_async_context(build_container())
         app.state.container = container
+        if not container.settings.review_api_keys:
+            logger.warning(
+                "AGENTIC_REVIEW_API_KEYS is empty: the review API refuses every request. "
+                "Create a key with agentic-create-key."
+            )
         _register_inngest(app, container)
         logger.info("Agentic layer ready (env=%s)", container.settings.environment)
         yield
