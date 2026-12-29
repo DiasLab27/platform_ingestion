@@ -244,6 +244,8 @@ sudo -u postgres psql \
   -c "CREATE ROLE agentic LOGIN PASSWORD 'agentic';" \
   -c "CREATE DATABASE agentic OWNER agentic;" \
   -c "CREATE DATABASE agentic_test OWNER agentic;"
+sudo -u postgres psql -d agentic -c "CREATE EXTENSION vector;"        # needs pgvector 0.8+
+sudo -u postgres psql -d agentic_test -c "CREATE EXTENSION vector;"
 ```
 
 **Option B — a PostgreSQL instance you own, on port 5433.** No `sudo`, no container, and

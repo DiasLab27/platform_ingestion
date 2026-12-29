@@ -66,6 +66,8 @@ sudo -u postgres psql \
   -c "CREATE ROLE agentic LOGIN PASSWORD 'agentic';" \
   -c "CREATE DATABASE agentic OWNER agentic;" \
   -c "CREATE DATABASE agentic_test OWNER agentic;"
+sudo -u postgres psql -d agentic -c "CREATE EXTENSION vector;"        # needs pgvector 0.8+
+sudo -u postgres psql -d agentic_test -c "CREATE EXTENSION vector;"
 ```
 
 **Option B — run a PostgreSQL instance you own, on port 5433.** No `sudo`, no container,
@@ -520,6 +522,8 @@ Everything is environment driven with the `AGENTIC_` prefix (see `.env.example`)
 | `AGENTIC_CHECKPOINT_DATABASE_URL` | same database, `psycopg` driver | LangGraph checkpoints (empty = in-memory) |
 | `AGENTIC_TEST_DATABASE_URL` | `…/agentic_test` | database pytest truncates between tests |
 | `AGENTIC_LLM_PROVIDER` | `stub` | `stub` or `openai` |
+| `AGENTIC_EMBEDDING_PROVIDER` | `hash` | `hash` (offline) or `openai` (sends document text to OpenAI) |
+| `AGENTIC_SEARCH_MIN_SCORE` | `0.1` | search hits at or below this similarity are dropped |
 | `AGENTIC_DOCUMENT_ROOT` | `output` | root for resolving relative canonical URIs |
 | `AGENTIC_CLASSIFICATION_CONFIDENCE_THRESHOLD` | `0.75` | below this → review |
 | `AGENTIC_QUALITY_SCORE_THRESHOLD` | `0.70` | below this → review |
@@ -533,7 +537,6 @@ Everything is environment driven with the `AGENTIC_` prefix (see `.env.example`)
 
 ## 13. Where to extend it next
 
-- Point `SemanticIndex` at pgvector/Qdrant and `KNOWLEDGE_BASE` at your real corpus.
 - Replace the in-memory taxonomy and master data with catalog/MDM lookups.
 - Add a Phoenix evaluation job that scores production traces on a schedule.
 - Parallelize `quality` and `compliance` (they are independent).

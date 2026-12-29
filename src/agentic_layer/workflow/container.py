@@ -31,6 +31,7 @@ from agentic_layer.persistence.repositories import (
     ReviewTaskRepository,
 )
 from agentic_layer.policy.review_policy import ReviewPolicy
+from agentic_layer.search import PgVectorIndex, build_embedder
 from agentic_layer.tools import Toolbox
 from agentic_layer.workflow.downstream import (
     DeltaWriter,
@@ -55,6 +56,7 @@ class Container:
     events: EmittedEventRepository
     publisher: IdempotentEventPublisher
     transport: EventPublisher
+    search_index: PgVectorIndex
     vector_indexer: VectorIndexer
     catalog_sync: OpenMetadataSynchronizer
     delta_writer: DeltaWriter
@@ -99,12 +101,17 @@ async def build_container(
     )
     publisher = IdempotentEventPublisher(transport=event_transport, store=emitted)
 
+    search_index = PgVectorIndex(
+        database, build_embedder(resolved), min_score=resolved.search_min_score
+    )
     graph_deps = GraphDeps.build(
         settings=resolved,
         llm=llm,
         toolbox=toolbox
         or Toolbox.build(
-            document_root=resolved.document_root, storage_options=resolved.storage_options
+            document_root=resolved.document_root,
+            storage_options=resolved.storage_options,
+            semantic_index=search_index,
         ),
     )
 
@@ -132,7 +139,12 @@ async def build_container(
                 events=emitted,
                 publisher=publisher,
                 transport=event_transport,
-                vector_indexer=VectorIndexer(approvals=approvals),
+                search_index=search_index,
+                vector_indexer=VectorIndexer(
+                    approvals=approvals,
+                    documents=graph_deps.toolbox.document_store,
+                    index=search_index,
+                ),
                 catalog_sync=OpenMetadataSynchronizer(approvals=approvals),
                 delta_writer=DeltaWriter(),
                 notifier=Notifier(),
