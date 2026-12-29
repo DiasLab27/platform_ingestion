@@ -7,7 +7,7 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentic_layer.persistence.migrate import (
@@ -22,22 +22,31 @@ from tests.agentic_layer.conftest import TEST_DATABASE_URL
 
 @pytest.fixture
 async def engine() -> AsyncIterator[AsyncEngine]:
-    """An empty PostgreSQL schema, isolated from the tables other tests use."""
-    schema = f"migration_{uuid.uuid4().hex}"
-    engine = create_async_engine(
-        TEST_DATABASE_URL, connect_args={"server_settings": {"search_path": schema}}
-    )
-    async with engine.begin() as connection:
-        await connection.execute(text(f"CREATE SCHEMA {schema}"))
-    yield engine
-    async with engine.begin() as connection:
-        await connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))
-    await engine.dispose()
+    """An empty database: extensions are per database, so a schema is not enough."""
+    name = f"migration_{uuid.uuid4().hex}"
+    server = create_async_engine(TEST_DATABASE_URL, isolation_level="AUTOCOMMIT")
+    async with server.connect() as connection:
+        if not await connection.scalar(
+            text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        ):
+            await server.dispose()
+            pytest.skip("creating databases with pgvector needs a superuser")
+        await connection.execute(text(f"CREATE DATABASE {name}"))
+    engine = create_async_engine(make_url(TEST_DATABASE_URL).set(database=name))
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+        async with server.connect() as connection:
+            await connection.execute(text(f"DROP DATABASE {name}"))
+        await server.dispose()
 
 
 async def _create_without_alembic(engine: AsyncEngine) -> None:
+    # The tables that existed then; later migrations add the others.
+    baseline = [table for table in Base.metadata.sorted_tables if table.name != "document_passages"]
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(Base.metadata.create_all, tables=baseline)
         await connection.execute(
             text("INSERT INTO emitted_events VALUES ('event-1', 'name', 'run-1', now())")
         )
@@ -87,3 +96,24 @@ async def test_unknown_newer_version_is_refused(engine: AsyncEngine) -> None:
         await connection.execute(text("UPDATE alembic_version SET version_num = '9999'"))
     with pytest.raises(SchemaError, match="9999"):
         await verify_current(engine)
+
+
+async def test_missing_permission_for_pgvector_is_explained(engine: AsyncEngine) -> None:
+    role = f"limited_{uuid.uuid4().hex}"
+    async with engine.begin() as connection:
+        await connection.execute(text(f"CREATE ROLE {role}"))
+        await connection.execute(text(f"GRANT CREATE ON SCHEMA public TO {role}"))
+    limited = create_async_engine(engine.url, connect_args={"server_settings": {"role": role}})
+    try:
+        with pytest.raises(SchemaError, match="CREATE EXTENSION vector"):
+            await upgrade(limited)
+        async with engine.begin() as connection:
+            assert await connection.scalar(text("SELECT to_regclass('alembic_version')")) is None
+            await connection.execute(text("CREATE EXTENSION vector"))
+        await upgrade(limited)  # works once an administrator has enabled it
+        await verify_current(limited)
+    finally:
+        await limited.dispose()
+        async with engine.begin() as connection:
+            await connection.execute(text(f"DROP OWNED BY {role}"))
+            await connection.execute(text(f"DROP ROLE {role}"))

@@ -14,7 +14,7 @@ PIPELINE_VERSION = "1.0.0"
 GRAPH_VERSION = "1.0.0"
 """LangGraph topology version."""
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 """Node implementation version."""
 
 PROMPT_VERSION = "1.0.0"

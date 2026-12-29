@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     DateTime,
     Float,
@@ -25,6 +26,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from agentic_layer.events.schemas import utc_now
 
 JSONColumn = JSONB
+
+# Changing this needs a migration and a rebuild of the search index.
+EMBEDDING_DIMENSIONS = 1536
 
 
 class Base(DeclarativeBase):
@@ -146,6 +150,36 @@ class ApprovedDocumentIntelligence(Base, VersionColumnsMixin):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class DocumentPassage(Base):
+    """Part of the latest approved version of a document, with sensitive values masked."""
+
+    __tablename__ = "document_passages"
+    __table_args__ = (
+        Index(
+            "ix_document_passages_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    tenant_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    intelligence_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("approved_document_intelligence.intelligence_id", ondelete="CASCADE"),
+        index=True,
+    )
+    page_number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(Text)
+    document_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    content: Mapped[str] = mapped_column(Text)
+    embedding_model: Mapped[str] = mapped_column(String(120))
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class EmittedEvent(Base):
     """Outbox: guarantees at-most-once emission of each logical event."""
 
@@ -158,9 +192,11 @@ class EmittedEvent(Base):
 
 
 __all__ = [
+    "EMBEDDING_DIMENSIONS",
     "AgentResult",
     "ApprovedDocumentIntelligence",
     "Base",
+    "DocumentPassage",
     "DocumentProcessingRun",
     "EmittedEvent",
     "ReviewTask",

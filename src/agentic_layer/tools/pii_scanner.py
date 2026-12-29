@@ -36,6 +36,12 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern[str], Severity]] = [
      Severity.HIGH),
 ]
 
+# Detection only needs the header of a private key; masking must cover its body.
+_PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+    re.DOTALL,
+)
+
 _PERSON_HINT = re.compile(
     r"\b(?:Mr\.|Mrs\.|Ms\.|Dr\.)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?"
     r"|\b[A-Z][a-z]+\s+[A-Z][a-z]+(?=,\s*(?:CEO|CFO|Director|Manager|Employee))"
@@ -48,6 +54,34 @@ def redact(value: str) -> str:
     if len(stripped) <= 4:
         return "*" * len(stripped)
     return f"{stripped[:2]}{'*' * max(3, len(stripped) - 4)}{stripped[-2:]}"[:120]
+
+
+def _passes_luhn(number: str) -> bool:
+    digits = [int(char) for char in reversed(number) if char.isdigit()]
+    doubled = (sum(divmod(2 * digit, 10)) for digit in digits[1::2])
+    return (sum(digits[::2]) + sum(doubled)) % 10 == 0
+
+
+def mask_sensitive(text: str) -> str:
+    """Replace PII and secrets with their type, e.g. `[email]`.
+
+    Unlike the reviewed findings this is final, so kinds the policy allows and
+    guessed person names stay, and card numbers need a valid check digit: rows of
+    figures look like card numbers otherwise.
+    """
+    text = _PRIVATE_KEY_BLOCK.sub("[private_key]", text)
+    for kind, pattern, _ in _SECRET_PATTERNS:
+        text = pattern.sub(f"[{kind}]", text)
+    for kind, pattern, _, action in _PATTERNS:
+        if action == "allow":
+            continue
+        if kind == "credit_card":
+            text = pattern.sub(
+                lambda match: "[credit_card]" if _passes_luhn(match[0]) else match[0], text
+            )
+        else:
+            text = pattern.sub(f"[{kind}]", text)
+    return text
 
 
 def scan_text(text: str, *, location: str = "document") -> list[ComplianceFinding]:
@@ -137,4 +171,4 @@ class PiiScanTool(Tool[PiiScanInput, PiiScanOutput]):
         )
 
 
-__all__ = ["PiiScanOutput", "PiiScanTool", "redact", "scan_text"]
+__all__ = ["PiiScanOutput", "PiiScanTool", "mask_sensitive", "redact", "scan_text"]
