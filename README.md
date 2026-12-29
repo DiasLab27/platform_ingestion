@@ -69,16 +69,16 @@ One [Dockerfile](Dockerfile) builds two images, both running as a non-root user:
 | Target | Contents |
 |---|---|
 | `api` | Review and search APIs, Inngest endpoint, `platform-initdb` |
-| `pipeline` | PDF parsers, `platform-run`, Dagster. About 11 GB, because it includes PyTorch with CUDA and the parser models, so it needs no downloads at runtime |
+| `pipeline` | PDF parsers, `platform-run`, Dagster. About 3 GB (1.3 GB to download): PyTorch without GPU support, and the parser models, so it needs no downloads at runtime |
 
 The images default to `AGENTIC_ENVIRONMENT=production`, so they refuse to start until they are
 [configured for it](#production-mode); Compose sets `local`.
 
-CI publishes the tested API image to `ghcr.io/diaslab27/platform_ingestion/api`: every merge to
+CI publishes both tested images, `ghcr.io/diaslab27/platform_ingestion/api` and `.../pipeline`: every merge to
 `main` as the commit SHA and `latest`, and every Git tag such as `v1.2.0` as `1.2.0`. Deploy a
-version or, better, the digest shown in the workflow summary, not `latest`. CI fails when the
+version or, better, the digest shown in the workflow summary, not `latest`. CI fails when an
 image has a high or critical vulnerability with a fix available; `uv lock --upgrade-package <name>`
-or a rebuild usually resolves it. The pipeline image is not published.
+or a rebuild usually resolves it. Exceptions, with their reasons, are in [.grype.yaml](.grype.yaml).
 
 Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
 `.env`. It is a **local** stack with fixed credentials and an unsigned Inngest dev server. To
@@ -248,7 +248,7 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Malware scan | ClamAV adapter, off by default, required for Dagster in production mode | A managed ClamAV service |
 | Document storage | Local disk, S3 or Azure Blob Storage; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
 | Knowledge tools | In-memory taxonomy and master data | Real sources |
-| Deployment | API image published to GitHub's registry; Azure templates for the API, not yet tried on a real subscription | A first deployment, and a pipeline image small enough to deploy |
+| Deployment | Images published to GitHub's registry; Azure templates for the API, not yet tried on a real subscription | A first deployment, and an Azure job for PDF ingestion |
 
 ## Documentation
 

@@ -21,7 +21,7 @@ class PyMuPdfPageRenderer:
         bounding_box: BoundingBox | None = None,
     ) -> bytes:
         try:
-            import fitz  # type: ignore
+            import pymupdf as fitz
         except ImportError as exc:
             raise TransientInfrastructureError("PyMuPDF required for page rendering") from exc
 
