@@ -77,6 +77,7 @@ platform-initdb = "agentic_layer.scripts.init_db:main"
 platform-inngest-send = "data_platform.inngest_send:main"
 pdf-ingest = "pdf_ingestion.cli:main"
 agentic-demo = "agentic_layer.scripts.run_local_flow:main"
+agentic-create-key = "agentic_layer.scripts.create_review_key:main"
 agentic-eval = "agentic_layer.evaluation.run_eval:main"
 
 [build-system]
