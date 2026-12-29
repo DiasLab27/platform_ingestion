@@ -7,10 +7,13 @@ can evolve independently.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlparse
 
+import fsspec
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -119,23 +122,65 @@ def uri_to_path(uri: str, *, root: Path | None = None) -> Path:
     raise ValueError(f"Unsupported canonical URI scheme: {parsed.scheme!r} ({uri})")
 
 
+def read_canonical(
+    uri: str,
+    *,
+    root: str | Path | None = None,
+    storage_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load canonical JSON from a local path, a `file://` URI or object storage.
+
+    URIs arrive in events, so a remote one is only followed below the configured
+    root: an event must not choose which bucket or host this service reads.
+    """
+    if "://" not in uri or uri.startswith("file://"):
+        local_root = None if root is None or "://" in str(root) else Path(root)
+        path = uri_to_path(uri, root=local_root)
+        if not path.exists():
+            raise FileNotFoundError(f"Canonical document not found: {path}")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    prefix = f"{str(root).rstrip('/')}/" if root is not None and "://" in str(root) else None
+    if (
+        prefix is None
+        or not uri.startswith(prefix)
+        or "::" in uri  # fsspec would follow a chained second URL
+        or ".." in uri.split("/")
+    ):
+        raise ValueError(f"Canonical URI is outside the configured document root: {uri}")
+    fs, path = fsspec.core.url_to_fs(uri, **(storage_options or {}))
+    try:
+        return json.loads(fs.cat_file(path))
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Canonical document not found: {uri}") from exc
+
+
 class CanonicalDocumentStore:
     """Loads and caches canonical documents by URI for the duration of a run."""
 
-    def __init__(self, *, root: Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        root: str | Path | None = None,
+        storage_options: dict[str, Any] | None = None,
+    ) -> None:
         self._root = root
+        self._storage_options = storage_options
         self._cache: dict[str, CanonicalView] = {}
 
     def load(self, uri: str) -> CanonicalView:
         if uri in self._cache:
             return self._cache[uri]
-        path = uri_to_path(uri, root=self._root)
-        if not path.exists():
-            raise FileNotFoundError(f"Canonical document not found: {path}")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = read_canonical(uri, root=self._root, storage_options=self._storage_options)
         view = CanonicalView.model_validate(payload)
         self._cache[uri] = view
         return view
+
+    async def aload(self, uri: str) -> CanonicalView:
+        """`load` without blocking the event loop while storage answers."""
+        if uri in self._cache:
+            return self._cache[uri]
+        return await asyncio.to_thread(self.load, uri)
 
     def put(self, uri: str, view: CanonicalView) -> None:
         """Seed the cache directly (used by tests and the local demo)."""
@@ -147,5 +192,6 @@ __all__ = [
     "CanonicalDocumentStore",
     "CanonicalPage",
     "CanonicalView",
+    "read_canonical",
     "uri_to_path",
 ]

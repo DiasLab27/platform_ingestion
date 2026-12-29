@@ -57,7 +57,7 @@ endpoint) and `uv run dagster dev -m data_platform.dagster_defs` (needs `--extra
 ## Containers
 
 ```bash
-docker compose up --build        # API :8000, Inngest :8288, PostgreSQL
+docker compose up --build        # API :8000, Inngest :8288, PostgreSQL, S3 storage :8333
 docker compose --profile pipeline run --rm pipeline   # ingest the sample PDF
 ```
 
@@ -69,10 +69,9 @@ One [Dockerfile](Dockerfile) builds two images, both running as a non-root user:
 | `pipeline` | PDF parsers, `platform-run`, Dagster. About 11 GB, because it includes PyTorch with CUDA and the parser models, so it needs no downloads at runtime |
 
 Compose reads `OPENAI_API_KEY`, `AGENTIC_LLM_PROVIDER` and `AGENTIC_REVIEW_API_KEYS` from
-`.env`. It is a **local** stack with a fixed password and an unsigned Inngest dev server. To
-deploy the images, use a managed PostgreSQL, inject secrets from your platform, run
-`platform-initdb` as a one-off job before each release, and share the `/data` volume between
-the containers. `./scripts/container-smoke.sh` tests the API image end to end.
+`.env`. It is a **local** stack with fixed credentials and an unsigned Inngest dev server. To
+deploy the images, use a managed PostgreSQL and bucket, inject secrets from your platform, and
+run `platform-initdb` as a one-off job before each release. `./scripts/container-smoke.sh` tests the API image end to end.
 
 ## Layout
 
@@ -88,10 +87,41 @@ docs/           architecture, guides and decision records
 ## Configuration
 
 - Intelligence layer: `AGENTIC_*` variables, documented in [.env.example](.env.example)
-- Ingestion: [config/ingestion.yaml](config/ingestion.yaml), or `PDF_INGEST_*` variables for
-  entry points that do not load the YAML file
+- Ingestion: [config/ingestion.yaml](config/ingestion.yaml); `PDF_INGEST_*` variables override
+  it, and `--output-dir` overrides both
 
 Never commit `.env` or real documents. `.gitignore` blocks both, except the synthetic sample.
+
+## Document storage and malware scanning
+
+Results go to a directory or, with the `cloud` extra, to object storage. Give both layers the
+same root:
+
+```bash
+uv sync --extra parsers --extra inngest --extra cloud
+export AGENTIC_DOCUMENT_ROOT=s3://my-bucket/platform
+uv run platform-run --pdf s3://my-bucket/incoming/report.pdf --output-dir s3://my-bucket/platform
+```
+
+Credentials come from the provider's usual variables or the machine's role. `AWS_ENDPOINT_URL`
+selects another S3-compatible service. `s3://` is tested; `abfs://` and `gs://` use the same
+code but are not.
+
+Each accepted result is a new `canonical/<document_id>.v<N>.canonical.json` that is never
+overwritten; Markdown, tables and images hold the latest version only. Sending an unchanged PDF
+again returns the stored result, also after a restart; `--force-reprocess` parses it again.
+Document IDs are not separated by tenant, so give each tenant its own root.
+
+To scan every PDF with ClamAV before it is parsed, set:
+
+```bash
+export PDF_INGEST_MALWARE_SCANNER=clamd PDF_INGEST_CLAMD_HOST=clamav.internal
+```
+
+Infected files are rejected with `MALWARE_DETECTED`. If the scanner cannot be reached, the
+document fails and is not parsed. Run clamd with `AlertExceedsMax yes`, as
+[compose.yaml](compose.yaml) does: otherwise it reports files above its limits as clean. Keep it
+on a private network, because its protocol has no encryption or authentication.
 
 ## Review API access
 
@@ -132,7 +162,9 @@ uv run pytest
 ```
 
 Tests need PostgreSQL and **truncate every table** in the database named by
-`AGENTIC_TEST_DATABASE_URL`. Use a throwaway database.
+`AGENTIC_TEST_DATABASE_URL`. Use a throwaway database. The S3 and ClamAV tests are skipped
+unless `PDF_INGEST_TEST_S3_ROOT` and `PDF_INGEST_TEST_CLAMD_PORT` are set, as in
+[CI](.github/workflows/ci.yml).
 
 ## Production status
 
@@ -143,8 +175,8 @@ The pipeline runs end to end locally. These gaps must be closed before a product
 | Review API | Static bearer keys, one reviewer and tenant each; no expiry or rate limiting | TLS, rate limiting, single sign-on if required |
 | Inngest endpoint | Development mode, unsigned | `AGENTIC_INNGEST_DEV=false` with event and signing keys |
 | Downstream consumers | Vector index, catalog, Delta and notification handlers only write to memory | Real integrations |
-| Malware scan | No-op by default | ClamAV or equivalent adapter |
-| Artifact storage | Local filesystem | Object storage adapters |
+| Malware scan | ClamAV adapter, off by default | `malware_scanner: clamd` and a managed ClamAV service |
+| Document storage | Local disk or S3; tenants need separate roots | A bucket with encryption, versioning, backups and least-privilege access |
 | Knowledge tools | In-memory taxonomy, master data and search index | Real sources |
 | Deployment | Container images and a local Compose stack | Image registry, secrets management, TLS, infrastructure as code |
 

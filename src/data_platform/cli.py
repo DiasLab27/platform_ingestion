@@ -11,6 +11,7 @@ from pathlib import Path
 from agentic_layer.persistence.migrate import SchemaError
 from agentic_layer.schemas.review import ReviewDecision
 from data_platform.pipeline import PipelineOptions, run_platform
+from pdf_ingestion.adapters.storage.artifact_root import resolve_location
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PDF = ROOT / "examples" / "sample_report.pdf"
@@ -27,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--pdf",
         default=str(DEFAULT_PDF),
-        help="path to the source PDF (default: bundled synthetic sample)",
+        help="path or URI of the source PDF (default: bundled synthetic sample)",
     )
     parser.add_argument(
         "--document-id",
@@ -38,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output-dir",
         default=str(ROOT / "output"),
-        help="where canonical JSON, markdown, tables and assets are written",
+        help="directory or object storage URI (s3://bucket/prefix) for the results",
     )
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="ingestion YAML config")
     parser.add_argument(
@@ -78,10 +79,10 @@ def main(argv: list[str] | None = None) -> int:
             logging.getLogger(name).setLevel(logging.ERROR)
 
     options = PipelineOptions(
-        pdf=Path(args.pdf).expanduser().resolve(),
+        pdf=resolve_location(args.pdf),
         document_id=args.document_id,
         tenant=args.tenant,
-        output_dir=Path(args.output_dir).expanduser().resolve(),
+        output_dir=resolve_location(args.output_dir),
         config=Path(args.config).expanduser().resolve() if args.config else None,
         force_reprocess=args.force_reprocess,
         skip_ingest=args.skip_ingest,
