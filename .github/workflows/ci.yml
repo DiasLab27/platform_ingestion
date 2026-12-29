@@ -58,6 +58,7 @@ jobs:
       - run: az bicep install --version v0.50.24
       - run: az bicep build --file infra/azure/foundation.bicep --stdout > /dev/null
       - run: az bicep build --file infra/azure/app.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/azure/ingest.bicep --stdout > /dev/null
 
   container:
     runs-on: ubuntu-latest
@@ -126,7 +127,13 @@ jobs:
           docker load --input image.tar
           for tag in "${tags[@]}"; do
               docker tag "agentic-platform-$IMAGE" "$image:$tag"
-              docker push "$image:$tag"
+              # Uploads fail now and then. Layers that arrived are not sent again.
+              for attempt in 1 2 3; do
+                  docker push "$image:$tag" && break
+                  [ "$attempt" -lt 3 ] || exit 1
+                  echo "::warning::Upload $attempt of $image:$tag failed, trying again"
+                  sleep $((attempt * 15))
+              done
           done
           docker image inspect "$image:${tags[0]}" --format '{{join .RepoDigests "\n"}}' \
               | grep "^$image@" | tee -a "$GITHUB_STEP_SUMMARY"

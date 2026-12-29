@@ -82,24 +82,34 @@ class ArtifactRoot:
 
     def names(self, folder: str, *, prefix: str = "") -> list[str]:
         """Sorted names of the files directly below a folder that start with a prefix."""
+        entries = self._find(folder, prefix=prefix)
+        parent = self._path(folder).strip("/")
+        return sorted(
+            name
+            for folder_path, _, name in (entry.rpartition("/") for entry in entries)
+            if name.startswith(prefix) and folder_path.strip("/") == parent
+        )
+
+    def keys(self, folder: str) -> list[str]:
+        """Sorted keys of all files below a folder, at any depth."""
+        base = f"{self._path(folder).strip('/')}/"
+        return sorted(
+            f"{folder}/{entry.strip('/').removeprefix(base)}" for entry in self._find(folder)
+        )
+
+    def _find(self, folder: str, *, prefix: str = "") -> list[str]:
         path = self._path(folder)
         # Other processes write here too, so never trust a cached listing.
         self._fs.invalidate_cache(path)
         try:
             # Object stores filter by prefix themselves; the others ignore the argument.
-            entries = self._fs.find(path, prefix=prefix)
+            return self._fs.find(path, prefix=prefix)
         except FileNotFoundError:
             return []
         except Exception as exc:  # noqa: BLE001
             raise TransientInfrastructureError(
                 f"Could not list {self.location(folder)}: {exc}"
             ) from exc
-        parent = path.strip("/")
-        return sorted(
-            name
-            for folder_path, _, name in (entry.rpartition("/") for entry in entries)
-            if name.startswith(prefix) and folder_path.strip("/") == parent
-        )
 
     def delete(self, key: str) -> None:
         try:

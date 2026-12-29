@@ -571,3 +571,15 @@ def test_stale_visual_assets_are_pruned(tmp_path, processor_factory, tmp_output)
     assert result.status == ProcessingStatus.ACCEPTED
     assert not stale.exists()
     assert result.visual_asset_count >= 1
+
+
+def test_default_governance_publisher_records_the_result(tmp_path, processor_factory):
+    processor, deps = processor_factory()
+
+    processor.process(
+        PdfIngestionRequest(
+            document_id="doc", source_uri=str(write_fake_pdf(tmp_path / "file.pdf"))
+        )
+    )
+
+    assert [p["source_pdf"]["document_id"] for p in deps["governance"].published] == ["doc"]
